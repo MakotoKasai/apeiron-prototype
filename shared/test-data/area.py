@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
+import re
 from pathlib import Path
 
 import jpeg
@@ -26,6 +26,27 @@ SAMPLE_PHOTOS = (
     ("sample-c.jpg", "C", (80, 130, 85), True),
 )
 RAW_SUFFIX = ".arw"
+
+# 片付けで消してよいファイル。候補のフォルダから見た相対パスで、shared/schema.md と対応する。
+EXPECTED_FILES = frozenset({
+    *(f"photos/{name}" for name, *_ in SAMPLE_PHOTOS),
+    "photos/sample-b2.jpg",  # P01 で加える壊れた画像
+    f"workspace/photos/{records.ID_A}.json",
+    f"workspace/photos/{records.ID_B}.json",
+    "workspace/memos/20270101_1430_a1000000.md",
+    "workspace/memos/20270101_1432_b1000000.md",
+    "workspace/notes/sample.md",
+    "workspace/notes/sample-crlf.md",
+    "workspace/notes/external-refs.md",  # G05 で加えるノート
+    "workspace/previews/sample.jpg",
+    "faults/broken.jpg",
+    "faults/external-refs.md",
+})
+EXPECTED_PATTERNS = (
+    r"search/memos-100k\.sqlite3(\.tmp)?(-journal|-wal|-shm)?",
+    r"workspace/\.apeiron/database/index\.sqlite3(\.tmp)?(-journal|-wal|-shm)?",
+    r"workspace/\.apeiron/cache/[0-9a-f]{64}\.jpg(\.tmp)?",
+)
 
 
 class AreaError(Exception):
@@ -185,8 +206,53 @@ def prepare(out: Path, candidates: tuple[str, ...] = CANDIDATES,
     return report
 
 
+def _is_expected(relative: str, sample_photos: bool) -> bool:
+    """この道具・共通シナリオ・試作アプリが作ると決めたファイルか。
+
+    ここにない名前は、拡張子や置き場所にかかわらず想定外として扱う。
+    """
+    if relative in (MARKER, MARKER + ".tmp"):
+        return True
+    candidate, _, inside = relative.partition("/")
+    if candidate not in CANDIDATES:
+        return False
+    if inside.startswith("photos/") and not sample_photos:
+        return False
+    return inside.removesuffix(".tmp") in EXPECTED_FILES or any(
+        re.fullmatch(pattern, inside) for pattern in EXPECTED_PATTERNS)
+
+
+def _scan(out: Path, sample_photos: bool) -> tuple[list[Path], list[Path], list[str]]:
+    """（ファイル, フォルダ, 想定外の名前）を返す。リンクはたどらず、想定外とする。"""
+    files: list[Path] = []
+    folders: list[Path] = []
+    unexpected: list[str] = []
+
+    def walk(folder: Path) -> None:
+        with os.scandir(folder) as entries:
+            for entry in sorted(entries, key=lambda e: e.name):
+                path = Path(entry.path)
+                relative = path.relative_to(out).as_posix()
+                if entry.is_symlink() or entry.is_junction():
+                    unexpected.append(relative)
+                elif entry.is_dir(follow_symlinks=False):
+                    folders.append(path)
+                    walk(path)
+                elif entry.is_file(follow_symlinks=False) and _is_expected(
+                        relative, sample_photos):
+                    files.append(path)
+                else:
+                    unexpected.append(relative)
+
+    walk(out)
+    return files, folders, unexpected
+
+
 def clean(out: Path, execute: bool) -> list[str]:
-    """目印のある試験領域だけを消す。execute が偽なら、対象を返すだけで何も消さない。"""
+    """目印のある試験領域だけを消す。execute が偽なら、対象を返すだけで何も消さない。
+
+    想定外のファイルが 1 件でもあれば、何も消さずに止まる。
+    """
     if not out.exists():
         return []
     if out.is_symlink() or out.is_junction():
@@ -194,27 +260,29 @@ def clean(out: Path, execute: bool) -> list[str]:
     if not (out / MARKER).is_file():
         raise AreaError("目印のない場所なので、何も消していません。")
     try:
-        kind = json.loads((out / MARKER).read_text(encoding="utf-8")).get("kind")
-    except (ValueError, AttributeError):
-        kind = None
-    if kind != MARKER_KIND:
+        marker = json.loads((out / MARKER).read_text(encoding="utf-8"))
+    except ValueError:
+        marker = None
+    if not isinstance(marker, dict) or marker.get("kind") != MARKER_KIND:
         raise AreaError("試験領域の目印ではないため、何も消していません。")
-    names = sorted(p.name for p in out.iterdir())
-    for _, _, filenames in os.walk(out):
-        if any(n.lower().endswith(RAW_SUFFIX) for n in filenames):
-            raise AreaError("試験領域の中に RAW があるため、何も消していません。"
-                            "RAW を別の場所へ移してからやり直してください。")
+
+    files, folders, unexpected = _scan(out, marker.get("source") == "sample")
+    if unexpected:
+        shown = "".join(f"\n  {name}" for name in unexpected[:10])
+        rest = f"\n  ほか {len(unexpected) - 10} 件" if len(unexpected) > 10 else ""
+        raise AreaError(f"想定外のファイルかリンクが {len(unexpected)} 件あるため、"
+                        f"何も消していません。別の場所へ移してからやり直してください。{shown}{rest}")
     if execute:
-        # 途中で失敗してもやり直せるよう、目印は最後に消す。
-        for child in sorted(out.iterdir(), key=lambda p: p.name == MARKER):
-            if child.is_dir() and not child.is_symlink() and not child.is_junction():
-                shutil.rmtree(child)
-            elif child.is_junction():
-                child.rmdir()
-            else:
-                child.unlink()
+        # 点検したファイルだけを 1 件ずつ消し、フォルダは空のときだけ消す。点検の後に
+        # 加わったファイルは消えない。途中で失敗してもやり直せるよう、目印は最後に消す。
+        for path in files:
+            if path.name != MARKER:
+                path.unlink()
+        for folder in reversed(folders):
+            folder.rmdir()
+        (out / MARKER).unlink()
         out.rmdir()
-    return names
+    return [path.relative_to(out).as_posix() for path in files]
 
 
 # ---- 操作後の照合 ---------------------------------------------------------

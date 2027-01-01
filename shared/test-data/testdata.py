@@ -83,7 +83,8 @@ def cmd_clean(args: argparse.Namespace) -> int:
     elif args.yes:
         print("試験領域を片付けました")
     else:
-        print("次を削除します。まだ何も消していません。実行するには --yes を付けてください。")
+        print(f"次の {len(names)} 件を削除します。まだ何も消していません。"
+              "実行するには --yes を付けてください。")
         for name in names:
             print(f"  {name}")
     return 0

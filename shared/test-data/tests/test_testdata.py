@@ -169,26 +169,98 @@ class CleanTest(AreaCase):
         self.assertFalse(self.out.exists())
         self.assertTrue(keep.exists())
 
-    def test_does_not_follow_links(self):
+    def assert_clean_refused(self):
+        before, folders = snapshot(self.root), sorted(p for p in self.root.rglob("*") if p.is_dir())
+        for options in ((), ("--yes",)):
+            code, text = run("clean", "--out", self.out, *options)
+            self.assertEqual(code, 2)
+            self.assertIn("何も消していません", text)
+            self.assertNotIn(str(self.root), text)
+            self.assertEqual(snapshot(self.root), before)
+            self.assertEqual(sorted(p for p in self.root.rglob("*") if p.is_dir()), folders)
+
+    def test_any_unexpected_file_stops_everything(self):
+        area.prepare(self.out)
+        for name in ("original.ARW", "avalonia/photos/original.ARW", "tauri/photos/original.dng",
+                     "avalonia/workspace/notes/sub/深い/original.NEF",
+                     "avalonia/workspace/notes/自分のノート.md", "tauri/photos/other.jpg",
+                     "avalonia/workspace/.apeiron/cache/写真.jpg", "拡張子なし",
+                     "avalonia/search/original.ARW.tmp", "other/sample.md"):
+            with self.subTest(name=name):
+                path = self.out / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"")
+                self.assert_clean_refused()
+                path.unlink()
+        self.assertEqual(run("clean", "--out", self.out, "--yes")[0], 0)
+        self.assertFalse(self.out.exists())
+
+    def test_expected_files_from_tools_and_apps_are_cleaned(self):
+        area.prepare(self.out)
+        for name in ("photos/sample-b2.jpg", "photos/sample-a.jpg.tmp",
+                     "workspace/notes/external-refs.md", "search/memos-100k.sqlite3",
+                     "search/memos-100k.sqlite3.tmp-journal",
+                     "workspace/.apeiron/database/index.sqlite3-wal",
+                     f"workspace/.apeiron/cache/{'0a' * 32}.jpg"):
+            path = self.out / "avalonia" / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"x")
+        self.assertEqual(run("clean", "--out", self.out, "--yes")[0], 0)
+        self.assertFalse(self.out.exists())
+
+    def test_generated_names_are_all_expected(self):
+        for name in area.build_files(None):
+            self.assertTrue(area._is_expected(f"tauri/{name}", True), name)
+
+    def test_photos_are_unexpected_when_raw_folder_is_used(self):
+        area.prepare(self.out, raw_folder=self.raw_folder(["1.ARW", "2.ARW", "3.ARW"]))
+        photo = self.out / "avalonia/photos/sample-a.jpg"
+        photo.parent.mkdir()
+        photo.write_bytes(b"x")
+        self.assert_clean_refused()
+
+    def test_file_added_after_check_survives(self):
+        area.prepare(self.out)
+        late = self.out / "avalonia/photos/late.DNG"
+        real = area._scan
+
+        def scan_then_add(*args):
+            result = real(*args)
+            late.write_bytes(b"raw")
+            return result
+
+        with mock.patch.object(area, "_scan", scan_then_add):
+            self.assertEqual(run("clean", "--out", self.out, "--yes")[0], 2)
+        self.assertEqual(late.read_bytes(), b"raw")
+        self.assertTrue((self.out / area.MARKER).exists())
+
+    def test_links_stop_clean_and_are_not_followed(self):
         area.prepare(self.out)
         outside = self.root / "outside"
         outside.mkdir()
-        (outside / "keep.txt").write_text("残す", encoding="utf-8")
-        try:
-            os.symlink(outside, self.out / "link", target_is_directory=True)
-            os.symlink(outside, self.out / "avalonia/link", target_is_directory=True)
-        except OSError:
-            self.skipTest("この環境ではリンクを作れない")
-        area.clean(self.out, True)
-        self.assertTrue((outside / "keep.txt").exists())
+        (outside / "sample.md").write_text("残す", encoding="utf-8")
+        for name in ("link", "avalonia/photos/link"):
+            with self.subTest(name=name):
+                try:
+                    os.symlink(outside, self.out / name, target_is_directory=True)
+                except OSError:
+                    self.skipTest("この環境ではリンクを作れない")
+                self.assert_clean_refused()
+                (self.out / name).unlink()
+        photo = self.out / "avalonia/photos/sample-a.jpg"
+        photo.unlink()
+        os.symlink(outside / "sample.md", photo)
+        self.assert_clean_refused()
 
-    def test_stops_when_raw_is_inside(self):
+    @unittest.skipUnless(os.name == "nt", "ジャンクションは Windows だけにある")
+    def test_junction_stops_clean_and_is_not_followed(self):
+        import _winapi
         area.prepare(self.out)
-        (self.out / "avalonia/photos/original.ARW").write_bytes(b"raw")
-        before = snapshot(self.out)
-        with self.assertRaises(area.AreaError):
-            area.clean(self.out, True)
-        self.assertEqual(snapshot(self.out), before)
+        outside = self.root / "outside"
+        outside.mkdir()
+        (outside / "keep.DNG").write_bytes(b"raw")
+        _winapi.CreateJunction(str(outside), str(self.out / "avalonia/photos/junction"))
+        self.assert_clean_refused()
 
 
 class VerifyTest(AreaCase):
