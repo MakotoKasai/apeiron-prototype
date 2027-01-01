@@ -26,6 +26,25 @@ def sort_key(name: str) -> tuple[bytes, bytes]:
     return upper.encode("utf-8", "surrogatepass"), name.encode("utf-8", "surrogatepass")
 
 
+def conflict_original(name: str, names: set[str]) -> str | None:
+    """競合ファイルなら元のファイルの名前を返す。names は同じフォルダにある名前。
+
+    元のファイルがない、番号の書き方が違うなど、少しでも規則と違えば通常のファイルとして扱う。
+    """
+    match = re.fullmatch(r"(.+)\.conflict-[1-9][0-9]*\.md", name)
+    original = f"{match[1]}.md" if match else None
+    return original if original in names else None
+
+
+def next_conflict_name(original: str, names: set[str]) -> str:
+    """1 から順に探した空き番号の名前。Windows に合わせ、大文字と小文字を区別しない。"""
+    used = {name.casefold() for name in names}
+    stem, number = original.removesuffix(".md"), 1
+    while f"{stem}.conflict-{number}.md".casefold() in used:
+        number += 1
+    return f"{stem}.conflict-{number}.md"
+
+
 def split_front_matter(data: bytes) -> tuple[bytes, bytes]:
     """先頭の付加情報（区切り行を含む）と本文に分ける。結合すると元のバイト列に戻る。"""
     match = re.match(rb"---\r?\n(?:.*?\r?\n)??---(?:\r?\n|\Z)", data, re.DOTALL)

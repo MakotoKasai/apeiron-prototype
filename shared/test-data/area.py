@@ -248,6 +248,22 @@ def _scan(out: Path, sample_photos: bool) -> tuple[list[Path], list[Path], list[
     return files, folders, unexpected
 
 
+def find_conflicts(out: Path, candidate: str) -> list[str]:
+    """メモとノートのフォルダに残る競合ファイルを、out から見た名前で返す。"""
+    found = []
+    for folder in ("memos", "notes"):
+        prefix = f"workspace/{folder}/"
+        path = out / candidate / prefix
+        if path.is_symlink() or path.is_junction() or not path.is_dir():
+            continue
+        # 元のファイルが失われていても見分けられるよう、生成する名前も元の候補にする
+        files = {p.name for p in path.iterdir() if p.is_file() and not p.is_symlink()}
+        names = files | {n.removeprefix(prefix) for n in EXPECTED_FILES if n.startswith(prefix)}
+        found += [f"{candidate}/{prefix}{name}" for name in sorted(files)
+                  if records.conflict_original(name, names)]
+    return found
+
+
 def clean(out: Path, execute: bool) -> list[str]:
     """目印のある試験領域だけを消す。execute が偽なら、対象を返すだけで何も消さない。
 
@@ -267,11 +283,15 @@ def clean(out: Path, execute: bool) -> list[str]:
         raise AreaError("試験領域の目印ではないため、何も消していません。")
 
     files, folders, unexpected = _scan(out, marker.get("source") == "sample")
+    conflicts = [name for candidate in CANDIDATES
+                 for name in find_conflicts(out, candidate) if name in unexpected]
     if unexpected:
         shown = "".join(f"\n  {name}" for name in unexpected[:10])
         rest = f"\n  ほか {len(unexpected) - 10} 件" if len(unexpected) > 10 else ""
-        raise AreaError(f"想定外のファイルかリンクが {len(unexpected)} 件あるため、"
-                        f"何も消していません。別の場所へ移してからやり直してください。{shown}{rest}")
+        guide = (f"\nこのうち {len(conflicts)} 件は、保存が競合したときの編集内容です。元のファイルと"
+                 "見比べ、必要な内容を試験領域の外へ移してください。") if conflicts else ""
+        raise AreaError(f"想定外のファイルかリンクが {len(unexpected)} 件あるため、何も消していません。"
+                        f"別の場所へ移してからやり直してください。{shown}{rest}{guide}")
     if execute:
         # 点検したファイルだけを 1 件ずつ消し、フォルダは空のときだけ消す。点検の後に
         # 加わったファイルは消えない。途中で失敗してもやり直せるよう、目印は最後に消す。
@@ -291,7 +311,10 @@ STAGES = ("initial", "p03", "p05")
 
 
 def verify(out: Path, candidate: str, stage: str) -> list[tuple[str, bool, str]]:
-    """操作の段階ごとに記録を照合し、（項目, 合否, 説明）の一覧を返す。"""
+    """操作の段階ごとに記録を照合し、（項目, 合否, 説明）の一覧を返す。
+
+    競合ファイルは検索と件数に含めない。残っているかは find_conflicts で別に調べる。
+    """
     marker = require_area(out)
     if candidate not in marker["complete"]:
         raise AreaError(f"{candidate} の試験データがありません。先に prepare を実行してください。")
@@ -327,8 +350,9 @@ def verify(out: Path, candidate: str, stage: str) -> list[tuple[str, bool, str]]
             raise records.RecordError("本文が期待と違うか、本文以外が変わっています")
 
     def check_search() -> str:
+        conflicts = {out / name for name in find_conflicts(out, candidate)}
         memos = [records.read_memo(p.read_bytes())
-                 for p in sorted((base / "workspace/memos").glob("*.md"))]
+                 for p in sorted((base / "workspace/memos").glob("*.md")) if p not in conflicts]
         if len(memos) != 2:
             raise records.RecordError(f"撮影メモは 2 件のはずが {len(memos)} 件です")
         a, b = [records.ID_A], [records.ID_B]

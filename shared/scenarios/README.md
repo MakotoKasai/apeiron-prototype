@@ -1,6 +1,6 @@
 # 共通シナリオ
 
-両候補で同じ手順を実施するための一覧です。元の定義は[実装仕様書](https://github.com/MakotoKasai/apeiron-concept/blob/d01f9ac9a646d244f1a948518ae5e848aaaf577e/development/prototype-spec.md)にあり、ここでは使うデータ、担当、今回確かめた範囲を対応付けます。食い違いを見つけたら実装仕様書を優先し、作者に知らせます。
+両候補で同じ手順を実施するための一覧です。元の定義は[実装仕様書](https://github.com/MakotoKasai/apeiron-concept/blob/fd1604b74c442acfd5b82618ffabee1fb1e64f9f/development/prototype-spec.md)にあり、ここでは使うデータ、担当、今回確かめた範囲を対応付けます。食い違いを見つけたら実装仕様書を優先し、作者に知らせます。
 
 | 分類 | ID | 内容 |
 | --- | --- | --- |

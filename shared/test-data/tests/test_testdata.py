@@ -353,6 +353,85 @@ class VerifyTest(AreaCase):
         self.assertEqual(self.failures("initial"), ["少量データの検索"])
 
 
+class ConflictTest(AreaCase):
+    MEMOS, NOTES = "avalonia/workspace/memos", "avalonia/workspace/notes"
+
+    def setUp(self):
+        super().setUp()
+        area.prepare(self.out, ("avalonia",))
+
+    def add(self, folder: str, original: str, name: str) -> Path:
+        path = self.out / folder / name
+        path.write_bytes((self.out / folder / original).read_bytes().replace(
+            "窓のひかり\n".encode(), "私的な編集内容の光\n".encode()))
+        return path
+
+    def test_names(self):
+        cases = json.loads((area.SAMPLES / "conflict-cases.json").read_text(encoding="utf-8"))
+        for case in cases["detect"]:
+            with self.subTest(case=case):
+                self.assertEqual(records.conflict_original(case["name"], set(case["names"])),
+                                 case["original"])
+        for case in cases["next"]:
+            with self.subTest(case=case):
+                self.assertEqual(records.next_conflict_name(case["original"], set(case["names"])),
+                                 case["next"])
+
+    def test_conflicts_are_reported_but_not_counted(self):
+        memo = Path(MEMO_A).name
+        stem = memo.removesuffix(".md")
+        names = [f"{self.MEMOS}/{stem}.conflict-{n}.md" for n in (1, 2, 10)]
+        for name in names:
+            self.add(self.MEMOS, memo, Path(name).name)
+        self.add(self.NOTES, "sample.md", "sample.conflict-1.md")
+        names.append(f"{self.NOTES}/sample.conflict-1.md")
+        self.assertEqual(self.failures("initial"), [])
+        self.assertEqual(sorted(area.find_conflicts(self.out, "avalonia")), sorted(names))
+        code, text = run("verify", "--out", self.out, "--candidate", "avalonia")
+        self.assertEqual(code, 0)
+        self.assertIn("競合ファイルが 4 件", text)
+        self.assertNotIn("私的な", text)
+        self.assertNotIn(str(self.root), text)
+
+    def test_missing_or_broken_memo_is_still_found(self):
+        memo = self.out / "avalonia" / MEMO_A
+        self.add(self.MEMOS, memo.name, memo.stem + ".conflict-1.md")
+        good = memo.read_bytes()
+        memo.write_bytes(good[:40])
+        self.assertEqual(self.failures("initial"), ["撮影メモ A", "少量データの検索"])
+        memo.unlink()
+        self.assertEqual(self.failures("initial"), ["撮影メモ A", "少量データの検索"])
+        self.assertEqual(len(area.find_conflicts(self.out, "avalonia")), 1)
+
+    def test_similar_names_are_counted_as_memos(self):
+        memo = self.out / "avalonia" / MEMO_A
+        for name in (memo.stem + ".conflict-01.md", memo.stem + "-conflict-1.md",
+                     "other.conflict-1.md"):
+            with self.subTest(name=name):
+                path = self.add(self.MEMOS, memo.name, name)
+                self.assertEqual(self.failures("initial"), ["少量データの検索"])
+                self.assertEqual(area.find_conflicts(self.out, "avalonia"), [])
+                path.unlink()
+
+    def test_clean_keeps_everything_while_conflict_remains(self):
+        for folder, original in ((self.MEMOS, Path(MEMO_A).name), (self.NOTES, "sample.md")):
+            for suffix in (".conflict-1.md", ".conflict-2.md", ".conflict-1.md.tmp"):
+                with self.subTest(folder=folder, suffix=suffix):
+                    path = self.add(folder, original, original.removesuffix(".md") + suffix)
+                    before = snapshot(self.root)
+                    for options in ((), ("--yes",)):
+                        code, text = run("clean", "--out", self.out, *options)
+                        self.assertEqual(code, 2)
+                        self.assertIn("何も消していません", text)
+                        self.assertIn(path.name, text)
+                        self.assertEqual("保存が競合" in text, not suffix.endswith(".tmp"))
+                        self.assertNotIn("私的な", text)
+                        self.assertNotIn(str(self.root), text)
+                        self.assertEqual(snapshot(self.root), before)
+                    path.unlink()
+        self.assertEqual(run("clean", "--out", self.out, "--yes")[0], 0)
+
+
 class SearchTest(AreaCase):
     def test_build_verify_and_reuse(self):
         area.prepare(self.out)

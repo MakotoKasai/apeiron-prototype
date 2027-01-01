@@ -1,0 +1,26 @@
+{
+  "note": "競合ファイルの名前の見分け方と、次に使う番号。規則は shared/schema.md の 2 章。names は同じフォルダにあるファイルの名前。",
+  "detect": [
+    {"name": "sample.conflict-1.md", "names": ["sample.md"], "original": "sample.md"},
+    {"name": "sample.conflict-12.md", "names": ["sample.md"], "original": "sample.md"},
+    {"name": "sample.conflict-1.conflict-2.md", "names": ["sample.md", "sample.conflict-1.md"], "original": "sample.conflict-1.md"},
+    {"name": "sample.md", "names": ["sample.md"], "original": null},
+    {"name": "sample.conflict-1.md", "names": ["other.md"], "original": null},
+    {"name": "sample.conflict-0.md", "names": ["sample.md"], "original": null},
+    {"name": "sample.conflict-01.md", "names": ["sample.md"], "original": null},
+    {"name": "sample.conflict-.md", "names": ["sample.md"], "original": null},
+    {"name": "sample.conflict-a.md", "names": ["sample.md"], "original": null},
+    {"name": "sample.conflict-１.md", "names": ["sample.md"], "original": null},
+    {"name": "sample-conflict-1.md", "names": ["sample.md"], "original": null},
+    {"name": "sample.conflict-1 のメモ.md", "names": ["sample.md"], "original": null},
+    {"name": "sample.conflict-1.md.tmp", "names": ["sample.md"], "original": null},
+    {"name": "sample.conflict-1.txt", "names": ["sample.md"], "original": null}
+  ],
+  "next": [
+    {"original": "sample.md", "names": ["sample.md"], "next": "sample.conflict-1.md"},
+    {"original": "sample.md", "names": ["sample.md", "sample.conflict-1.md"], "next": "sample.conflict-2.md"},
+    {"original": "sample.md", "names": ["sample.md", "sample.conflict-1.md", "sample.conflict-3.md"], "next": "sample.conflict-2.md"},
+    {"original": "sample.md", "names": ["sample.md", "SAMPLE.CONFLICT-1.MD"], "next": "sample.conflict-2.md"},
+    {"original": "sample.md", "names": ["sample.md", "other.conflict-1.md"], "next": "sample.conflict-1.md"}
+  ]
+}
