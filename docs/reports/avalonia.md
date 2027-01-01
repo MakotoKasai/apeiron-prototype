@@ -1,6 +1,6 @@
 # Avalonia 版の報告
 
-**現在の状態：RAW のプレビューを実装し、レビュー待ち（2027-01-02）。** 作者が「続行」と判断し、範囲を RAW のプレビューに限って進めました。RAW のプレビューは、作者が 4 回目の配布物 `4b2ee91` を実機で確かめ、問題の報告はありません。現在の対象は 5 回目の `4e7f558` で、写真の名前の出し方だけを変えました（実機では未確認）。日本語入力の全例文とオフラインの実機の結果は 1 回目の `7c56bf8`、変換中の文節の表示は 2 回目の `bff0f22` のものです。この報告を更新したコミットに、アプリのコードの変更はありません。
+**現在の状態：RAW のプレビューのレビューで指摘された 2 件を直し、再レビュー待ち（2027-01-02）。** 作者が「続行」と判断し、範囲を RAW のプレビューに限って進めました。RAW のプレビューは、作者が 4 回目の配布物 `4b2ee91` を実機で確かめ、問題の報告はありません。現在の対象は 6 回目の `4d1125e` です。5 回目で写真の名前の出し方を変え、6 回目で下の 2 件を直しました（どちらも実機では未確認）。日本語入力の全例文とオフラインの実機の結果は 1 回目の `7c56bf8`、変換中の文節の表示は 2 回目の `bff0f22` のものです。この報告を更新したコミットに、アプリのコードの変更はありません。
 
 ## 中間報告
 
@@ -10,11 +10,11 @@
 
 | 項目 | 記入 |
 | --- | --- |
-| 候補のコミット・配布物 | 5 回目：`4e7f5581ec59dcd5a87a06409123849a32cf7a1f`。[apeiron-avalonia-4e7f558.zip](https://github.com/MakotoKasai/apeiron-prototype/actions/runs/53213623846/artifacts/18430123333)（2027-04-01 まで）、SHA-256 `ce66f4ede5138944c26cc3ce454e448f8ebdaa01bf33dc7400f6e02d7c8cf9bd`<br>4 回目：`4b2ee911f2b39e6ea49b73664eb4784b2c2bff0b`。[apeiron-avalonia-4b2ee91.zip](https://github.com/MakotoKasai/apeiron-prototype/actions/runs/53159185784/artifacts/18409626387)（2027-04-01 まで）、SHA-256 `9264144a97c5f3ad7089435d6581ce03bdf7f398a5f36bdbfbdd8bf49fdd8160`<br>3 回目：`d2b34458fe44f353729bedde36fb2885eb1487eb`。[apeiron-avalonia-d2b3445.zip](https://github.com/MakotoKasai/apeiron-prototype/actions/runs/53155329663/artifacts/18408530978)（2027-04-01 まで）、SHA-256 `0666536b1f83cca15a75554af669864c897d67a61585eb2ad27f1b6809d0668b`<br>2 回目：`bff0f22972c87e33eb13884a7d617d7d88293fc8`。[apeiron-avalonia-bff0f22.zip](https://github.com/MakotoKasai/apeiron-prototype/actions/runs/53146724572/artifacts/18404506694)（2027-04-01 まで）、SHA-256 `eb4a72e236bc97d1c17ad462cb26425872d4020f1121efca78135811f53d5d33`<br>1 回目：`7c56bf88d3c5fb6560a97e08a100e1eae7ac2e48`。[apeiron-avalonia-7c56bf8.zip](https://github.com/MakotoKasai/apeiron-prototype/actions/runs/53108120615/artifacts/18388094168)（2027-04-01 まで）、SHA-256 `510cd43150d467f59f1f87b5973f07942418ec9d8a0d33cd66707ae762d88c63` |
+| 候補のコミット・配布物 | 6 回目：`4d1125e347dd834d9f69133acc8bca1233fd58c9`。[apeiron-avalonia-4d1125e.zip](https://github.com/MakotoKasai/apeiron-prototype/actions/runs/53214815529/artifacts/18431438723)（2027-04-01 まで）、SHA-256 `6fe8f8f9606515d2127e69886889c8528c6d7d8b77dfe18d1419dd81b891c914`<br>5 回目：`4e7f5581ec59dcd5a87a06409123849a32cf7a1f`。[apeiron-avalonia-4e7f558.zip](https://github.com/MakotoKasai/apeiron-prototype/actions/runs/53213623846/artifacts/18430123333)（2027-04-01 まで）、SHA-256 `ce66f4ede5138944c26cc3ce454e448f8ebdaa01bf33dc7400f6e02d7c8cf9bd`<br>4 回目：`4b2ee911f2b39e6ea49b73664eb4784b2c2bff0b`。[apeiron-avalonia-4b2ee91.zip](https://github.com/MakotoKasai/apeiron-prototype/actions/runs/53159185784/artifacts/18409626387)（2027-04-01 まで）、SHA-256 `9264144a97c5f3ad7089435d6581ce03bdf7f398a5f36bdbfbdd8bf49fdd8160`<br>3 回目：`d2b34458fe44f353729bedde36fb2885eb1487eb`。[apeiron-avalonia-d2b3445.zip](https://github.com/MakotoKasai/apeiron-prototype/actions/runs/53155329663/artifacts/18408530978)（2027-04-01 まで）、SHA-256 `0666536b1f83cca15a75554af669864c897d67a61585eb2ad27f1b6809d0668b`<br>2 回目：`bff0f22972c87e33eb13884a7d617d7d88293fc8`。[apeiron-avalonia-bff0f22.zip](https://github.com/MakotoKasai/apeiron-prototype/actions/runs/53146724572/artifacts/18404506694)（2027-04-01 まで）、SHA-256 `eb4a72e236bc97d1c17ad462cb26425872d4020f1121efca78135811f53d5d33`<br>1 回目：`7c56bf88d3c5fb6560a97e08a100e1eae7ac2e48`。[apeiron-avalonia-7c56bf8.zip](https://github.com/MakotoKasai/apeiron-prototype/actions/runs/53108120615/artifacts/18388094168)（2027-04-01 まで）、SHA-256 `510cd43150d467f59f1f87b5973f07942418ec9d8a0d33cd66707ae762d88c63` |
 | 共通部分のコミット | `c4a589f4e993c8850d1e6f9ce136a69f6de3a053`。設計は `fd1604b74c442acfd5b82618ffabee1fb1e64f9f` |
 | 必要なランタイムと起動手順、署名の有無、起動時の注意 | 追加のランタイムは不要（.NET 10.0.16 を同梱）。ZIP を展開して `app/Apeiron.Prototype.exe` を起動する（[手順](../../avalonia/docs/author-check.md)）。電子署名なし。ダウンロード時に Chrome が「危険なダウンロードがブロックされました」と止め、起動時にも警告が出た |
-| 起動（作者の実機） | 1 回目・2 回目・4 回目とも PASS。3 回目（画面の変更なし）と 5 回目（写真の名前の出し方だけの変更）は NOT TESTED。1 回目は Windows 11 26H2。「Windows によって PC が保護されました」と出たが、起動できた |
-| 通信の観察 | 観察できた範囲は PASS。起動 4 回・約 24 秒（4 回目の配布物。架空の RAW の表示を含む）で、アプリと子プロセスの通信 0 件。G05 全体は NOT TESTED |
+| 起動（作者の実機） | 1 回目・2 回目・4 回目とも PASS。3 回目（画面の変更なし）、5 回目（写真の名前の出し方だけの変更）、6 回目（レビューの 2 件の修正）は NOT TESTED。1 回目は Windows 11 26H2。「Windows によって PC が保護されました」と出たが、起動できた |
+| 通信の観察 | 観察できた範囲は PASS。起動 4 回・約 26 秒（6 回目の配布物。架空の RAW の表示を含む）で、アプリと子プロセスの通信 0 件。G05 全体は NOT TESTED |
 | 日本語入力（作者の実機） | 1 回目は PASS。2 回目は文節の表示を中心に確認し、問題なし（例文 7 の再変換を含む）。1 回目は、メモ・ノートとも変換自体に問題なし。例文 7 の再変換もでき、再起動後も例文と同じ。**「今変換中の範囲が分かりづらい」という指摘あり** |
 | 原文の保持 | PASS |
 | 保存の中断 | PASS。3 か所 × 20 回をメモとノートで行い、計 120 回とも完全な旧版か新版。置き換えた瞬間の 40 回も新版は完全 |
@@ -43,6 +43,12 @@
 - **作者の実機での回答（2027-01-02、4 回目の配布物、コピーした RAW）**：縦位置は 2 枚あり、どちらも正しい向き。左右キーで送る・押し続ける操作で、選んだ写真と画像は合っていた。広げて戻っても、撮影メモの画面と往復しても、選択とスクロールの位置は残った。操作の前後でフォルダの一覧は一致。「今のところ Photo Mechanic より早く動作し、色も特に違いはみえません」（体感と見た目の感想で、測定ではない）
 - 写真の名前：作者の要望で「写真 A」などの表示をやめ、一覧・拡大・撮影メモの画面とも、拡張子を除いたファイル名にした（5 回目の配布物。[自動試験](https://github.com/MakotoKasai/apeiron-prototype/actions/runs/53213623846)は Windows 127 件、Ubuntu 122 件とも成功）。共通データと保存の形式は変えていない。同じ条件で比べるため、Tauri 版でも同じ表示にする
 - 未確認：別の撮影設定の RAW、約 150 枚の実際の RAW（実機で使った枚数は聞いていない）、速さの測定。一覧の画像はすべてメモリに持つので、数千枚のフォルダでは使用量が増える（1 枚約 0.1 MB）
+
+**RAW のプレビューのレビューへの対応（2027-01-02）**　[ChatGPT のレビュー](https://github.com/MakotoKasai/apeiron-prototype/pull/6#issuecomment-8293265355)の 2 件は、どちらも追加した試験を修正前のコードで動かして再現しました。[Windows の自動環境](https://github.com/MakotoKasai/apeiron-prototype/actions/runs/53214815529)で 134 件すべて成功（省略 0 件）、Ubuntu では 129 件成功（Windows 専用の 5 件を省略）です。
+
+- ① 同じフォルダを開き直しても差し替え前の写真が残る。原因：写真を場所と名前だけで見分けていた。修正後：大きさと更新日時も比べ、変わった写真は別の写真として一覧・拡大・先読みを読み直す。フォルダを開き直したときは、変わっていない写真の一覧の画像と、読めなかった写真も読み直す。差し替え前の読み込みが遅れて終わっても、新しい写真のままになることを確認
+- ② 画像の控えの一時ファイル。修正前：既にある `.jpg.tmp` を上書きし、リンクならリンク先を書き換えた（リンク先がないリンクでは、その場所にファイルを作った）。修正後：新しく作れるときだけ書く。既にあれば、ファイルにもリンク先にも触れず、控えなしで表示を続けて、下の帯で知らせる
+- 残る制限：大きさと更新日時がどちらも同じまま中身だけを差し替えた写真は、見分けられない。開いている間の変化は監視しない。強制終了などで `.jpg.tmp` が残ると、その画像の控えは作れないままになる（表示はできる）。`.apeiron/` を消せば元に戻る
 
 **再レビューへの対応（2027-01-02）**　[ChatGPT の再レビュー](https://github.com/MakotoKasai/apeiron-prototype/pull/6#issuecomment-8283656003)で、前回の 3 件の解消と文節の表示の採用が確認され、②の修正で加えた復旧処理に新しい問題が 1 件見つかりました。作者の依頼で直しました。[Windows の自動環境](https://github.com/MakotoKasai/apeiron-prototype/actions/runs/53155329663)で 105 件すべて成功（省略 0 件）、Ubuntu では 100 件成功（Windows 専用の 5 件を省略）です。
 
@@ -125,7 +131,7 @@
 | G04 | `4b2ee91` | 公開しない環境（Linux、窓を出さない方式）、作者の Windows 11 26H2 | Linux では試し撮りの RAW の複製 3 枚で P01〜P03 を行い、中身・大きさ・更新日時・一覧が一致し、読み取りだけで開いていた。実機ではコピーした RAW で P01・P02 を行い、前後の一覧が一致 | PASS | 実機では RAW に付いたメモの編集（P03）を行っていない。メモの保存先は作業フォルダの中だけ |
 | G05 | `7c56bf8`、`d2b3445`、`4b2ee91` | Windows Server 2025（GitHub Actions）、作者の Windows 11 26H2 | [観察](https://github.com/MakotoKasai/apeiron-prototype/actions/runs/53108120615)ではアプリと子プロセスの通信 0 件、外部の宛先への問い合わせ 0 件。許可しない画像とスクリプトは動かない。実機のオフライン操作も問題なし（いずれも個別に PASS） | NOT TESTED | P04 が未実装。P01・P02 のオフラインの実機は未確認。OS の中核が行う共有フォルダの通信と Windows エラー報告は観察の対象外。続行後に全体を確認（Claude、作者） |
 | G06 | `7c56bf8` | — | 依存の版とライセンスは確認し、表示を配布物に同梱 | NOT TESTED | `coreclr.dll` の配布条件は [Microsoft の説明](https://github.com/dotnet/core/blob/main/license-information-windows.md)が根拠。条文との照合が必要（ChatGPT） |
-| G07 | `7c56bf8` | 作者の Windows 11 26H2 | 起動・保存・再起動は問題の報告なし（個別に PASS）。Chrome がダウンロードを止め、起動時に「Windows によって PC が保護されました」と出た | NOT TESTED | P04 などが未実装。開発用 SDK がない PC かどうかは未確認。3 回目の `d2b3445` と 5 回目の `4e7f558` は自動環境だけで確認。4 回目の `4b2ee91` は実機で RAW のプレビューを確認。続行後に P01〜P05 を通して確認（作者） |
+| G07 | `7c56bf8` | 作者の Windows 11 26H2 | 起動・保存・再起動は問題の報告なし（個別に PASS）。Chrome がダウンロードを止め、起動時に「Windows によって PC が保護されました」と出た | NOT TESTED | P04 などが未実装。開発用 SDK がない PC かどうかは未確認。3 回目の `d2b3445`、5 回目の `4e7f558`、6 回目の `4d1125e` は自動環境だけで確認。4 回目の `4b2ee91` は実機で RAW のプレビューを確認。続行後に P01〜P05 を通して確認（作者） |
 | B01 | — | — | 測定は範囲外 | NOT TESTED | 続行の判断後に実施（Claude、作者） |
 | B02 | — | — | 測定は範囲外 | NOT TESTED | 続行の判断後に実施（Claude、作者） |
 | B03 | — | — | 測定は範囲外 | NOT TESTED | 続行の判断後に実施（Claude、作者） |
