@@ -1,0 +1,82 @@
+# 一時的な調査用。Chrome が止めた配布物（7c56bf8）の中身と検出の有無を調べる。調査後に消す。
+name: 配布物の調査
+on:
+  pull_request:
+    paths: [".github/workflows/avalonia-inspect.yml"]
+permissions:
+  contents: read
+  actions: read
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  AVALONIA_TELEMETRY_OPTOUT: "1"
+  BUILT_SHA: 7c56bf88d3c5fb6560a97e08a100e1eae7ac2e48
+  ZIP_SHA256: 510cd43150d467f59f1f87b5973f07942418ec9d8a0d33cd66707ae762d88c63
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false, path: inspect, ref: "${{ github.event.pull_request.head.sha }}"}
+      # ビルドのパスをそろえるため、配布物のコミットは通常と同じ場所に置く
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false, path: source, ref: "${{ env.BUILT_SHA }}"}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: {python-version: "3.14"}
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with: {global-json-file: source/avalonia/global.json}
+      - name: 配布した ZIP を取得する
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          New-Item -ItemType Directory target | Out-Null
+          curl.exe -sSfL -H "Authorization: Bearer $env:GH_TOKEN" -o target/package.zip "https://api.github.com/repos/$env:GITHUB_REPOSITORY/actions/artifacts/18388094168/zip"
+          $hash = (Get-FileHash target/package.zip).Hash.ToLower()
+          "SHA-256 $hash"
+          if ($hash -ne $env:ZIP_SHA256) { throw "記録した SHA-256 と違います" }
+      - name: 同じコミットから作り直して照合する
+        run: |
+          python source/avalonia/scripts/package.py
+          python inspect/avalonia/scripts/inspect_package.py target/package.zip (Get-Item source/local/avalonia-dist/*.zip).FullName
+      - name: 電子署名の状態をまとめる
+        if: always()
+        run: |
+          Expand-Archive target/package.zip target/files
+          Get-ChildItem target/files -Recurse -Include *.exe, *.dll | ForEach-Object {
+            $s = Get-AuthenticodeSignature $_.FullName
+            [pscustomobject]@{ Name = $_.Name; Status = $s.Status; Signer = ($s.SignerCertificate.Subject -split ',')[0] }
+          } | Tee-Object -Variable all | Group-Object Status, Signer | Format-Table Count, Name -AutoSize -Wrap
+          $all | Where-Object Status -ne Valid | Format-Table -AutoSize
+      - name: Microsoft Defender で検査する
+        if: always()
+        run: |
+          # 検体を Microsoft に送らない設定にしてから検査する
+          Set-MpPreference -SubmitSamplesConsent 2 -ErrorAction Continue
+          $mp = (Get-ChildItem "$env:ProgramData\Microsoft\Windows Defender\Platform\*\MpCmdRun.exe", "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" -ErrorAction Ignore | Select-Object -First 1).FullName
+          & $mp -SignatureUpdate
+          Get-MpComputerStatus | Format-List AMServiceEnabled, AntivirusEnabled, AntivirusSignatureVersion, AntivirusSignatureLastUpdated
+          # 検査が働いていることを、無害な試験用の文字列（EICAR）で確かめる
+          [IO.File]::WriteAllText("$PWD\target\eicar.txt", 'X5O!P%@AP[4\PZX54(P^)7CC)7}$' + 'EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*')
+          & $mp -Scan -ScanType 3 -File "$PWD\target\eicar.txt" -DisableRemediation; "対照（検出されれば 2）: $LASTEXITCODE"
+          & $mp -Scan -ScanType 3 -File "$PWD\target\package.zip" -DisableRemediation; "配布物の ZIP（0 なら検出なし）: $LASTEXITCODE"
+          & $mp -Scan -ScanType 3 -File "$PWD\target\files" -DisableRemediation; "展開したファイル（0 なら検出なし）: $LASTEXITCODE"
+          exit 0
+  clamav:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: 配布した ZIP を ClamAV で検査する
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq clamav >/dev/null
+          sudo systemctl stop clamav-freshclam || true
+          sudo freshclam --quiet || sudo freshclam
+          curl -sSfL -H "Authorization: Bearer $GH_TOKEN" -o package.zip "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/18388094168/zip"
+          echo "$ZIP_SHA256  package.zip" | sha256sum -c
+          printf '%s%s' 'X5O!P%@AP[4\PZX54(P^)7CC)7}$' 'EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*' > eicar.txt
+          clamscan --no-summary eicar.txt || true
+          mkdir files && unzip -q package.zip -d files
+          clamscan --max-filesize=500M --max-scansize=1000M package.zip
+          clamscan -ri files
