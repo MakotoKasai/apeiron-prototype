@@ -1,6 +1,6 @@
 # Avalonia 版の報告
 
-**現在の状態：RAW のプレビューのレビューで指摘された 2 件を直し、再レビュー待ち（2027-01-02）。** 作者が「続行」と判断し、範囲を RAW のプレビューに限って進めました。RAW のプレビューは、作者が 4 回目の配布物 `4b2ee91` を実機で確かめ、問題の報告はありません。現在の対象は 6 回目の `4d1125e` です。5 回目で写真の名前の出し方を変え、6 回目で下の 2 件を直しました（どちらも実機では未確認）。日本語入力の全例文とオフラインの実機の結果は 1 回目の `7c56bf8`、変換中の文節の表示は 2 回目の `bff0f22` のものです。この報告を更新したコミットに、アプリのコードの変更はありません。
+**現在の状態：検索と、性能を測る仕組みを加え、レビューと実機での測定を待つ段階（2027-01-02）。** 作者が 2027-01-02 に「検索と測定へ進む」と判断しました。**性能の値はまだ 1 つもありません。** 測定は作者の PC で行います。現在の対象は 7 回目の `7783a5d` で、実機では未確認です。実機の結果は、日本語入力の全例文とオフラインが 1 回目の `7c56bf8`、変換中の文節の表示が 2 回目の `bff0f22`、RAW のプレビューが 4 回目の `4b2ee91` のものです。この報告を更新したコミットに、アプリのコードの変更はありません。
 
 ## 中間報告
 
@@ -10,18 +10,18 @@
 
 | 項目 | 記入 |
 | --- | --- |
-| 候補のコミット・配布物 | 6 回目：`4d1125e347dd834d9f69133acc8bca1233fd58c9`。[apeiron-avalonia-4d1125e.zip](https://github.com/MakotoKasai/apeiron-prototype/actions/runs/53214815529/artifacts/18431438723)（2027-04-01 まで）、SHA-256 `6fe8f8f9606515d2127e69886889c8528c6d7d8b77dfe18d1419dd81b891c914`<br>5 回目：`4e7f5581ec59dcd5a87a06409123849a32cf7a1f`。[apeiron-avalonia-4e7f558.zip](https://github.com/MakotoKasai/apeiron-prototype/actions/runs/53213623846/artifacts/18430123333)（2027-04-01 まで）、SHA-256 `ce66f4ede5138944c26cc3ce454e448f8ebdaa01bf33dc7400f6e02d7c8cf9bd`<br>4 回目：`4b2ee911f2b39e6ea49b73664eb4784b2c2bff0b`。[apeiron-avalonia-4b2ee91.zip](https://github.com/MakotoKasai/apeiron-prototype/actions/runs/53159185784/artifacts/18409626387)（2027-04-01 まで）、SHA-256 `9264144a97c5f3ad7089435d6581ce03bdf7f398a5f36bdbfbdd8bf49fdd8160`<br>3 回目：`d2b34458fe44f353729bedde36fb2885eb1487eb`。[apeiron-avalonia-d2b3445.zip](https://github.com/MakotoKasai/apeiron-prototype/actions/runs/53155329663/artifacts/18408530978)（2027-04-01 まで）、SHA-256 `0666536b1f83cca15a75554af669864c897d67a61585eb2ad27f1b6809d0668b`<br>2 回目：`bff0f22972c87e33eb13884a7d617d7d88293fc8`。[apeiron-avalonia-bff0f22.zip](https://github.com/MakotoKasai/apeiron-prototype/actions/runs/53146724572/artifacts/18404506694)（2027-04-01 まで）、SHA-256 `eb4a72e236bc97d1c17ad462cb26425872d4020f1121efca78135811f53d5d33`<br>1 回目：`7c56bf88d3c5fb6560a97e08a100e1eae7ac2e48`。[apeiron-avalonia-7c56bf8.zip](https://github.com/MakotoKasai/apeiron-prototype/actions/runs/53108120615/artifacts/18388094168)（2027-04-01 まで）、SHA-256 `510cd43150d467f59f1f87b5973f07942418ec9d8a0d33cd66707ae762d88c63` |
+| 候補のコミット・配布物 | 7 回目：`7783a5d1ecabe052bea9793f011c1d1fcc96c14e`。[apeiron-avalonia-7783a5d.zip](https://github.com/MakotoKasai/apeiron-prototype/actions/runs/53218460706/artifacts/18433073024)（2027-04-01 まで）、SHA-256 `56d694eda73add9a59a6ff5732e088156e18e5599fff6e2e0c0f7808a7502d77`<br>6 回目：`4d1125e347dd834d9f69133acc8bca1233fd58c9`。[apeiron-avalonia-4d1125e.zip](https://github.com/MakotoKasai/apeiron-prototype/actions/runs/53214815529/artifacts/18431438723)（2027-04-01 まで）、SHA-256 `6fe8f8f9606515d2127e69886889c8528c6d7d8b77dfe18d1419dd81b891c914`<br>5 回目：`4e7f5581ec59dcd5a87a06409123849a32cf7a1f`。[apeiron-avalonia-4e7f558.zip](https://github.com/MakotoKasai/apeiron-prototype/actions/runs/53213623846/artifacts/18430123333)（2027-04-01 まで）、SHA-256 `ce66f4ede5138944c26cc3ce454e448f8ebdaa01bf33dc7400f6e02d7c8cf9bd`<br>4 回目：`4b2ee911f2b39e6ea49b73664eb4784b2c2bff0b`。[apeiron-avalonia-4b2ee91.zip](https://github.com/MakotoKasai/apeiron-prototype/actions/runs/53159185784/artifacts/18409626387)（2027-04-01 まで）、SHA-256 `9264144a97c5f3ad7089435d6581ce03bdf7f398a5f36bdbfbdd8bf49fdd8160`<br>3 回目：`d2b34458fe44f353729bedde36fb2885eb1487eb`。[apeiron-avalonia-d2b3445.zip](https://github.com/MakotoKasai/apeiron-prototype/actions/runs/53155329663/artifacts/18408530978)（2027-04-01 まで）、SHA-256 `0666536b1f83cca15a75554af669864c897d67a61585eb2ad27f1b6809d0668b`<br>2 回目：`bff0f22972c87e33eb13884a7d617d7d88293fc8`。[apeiron-avalonia-bff0f22.zip](https://github.com/MakotoKasai/apeiron-prototype/actions/runs/53146724572/artifacts/18404506694)（2027-04-01 まで）、SHA-256 `eb4a72e236bc97d1c17ad462cb26425872d4020f1121efca78135811f53d5d33`<br>1 回目：`7c56bf88d3c5fb6560a97e08a100e1eae7ac2e48`。[apeiron-avalonia-7c56bf8.zip](https://github.com/MakotoKasai/apeiron-prototype/actions/runs/53108120615/artifacts/18388094168)（2027-04-01 まで）、SHA-256 `510cd43150d467f59f1f87b5973f07942418ec9d8a0d33cd66707ae762d88c63` |
 | 共通部分のコミット | `c4a589f4e993c8850d1e6f9ce136a69f6de3a053`。設計は `fd1604b74c442acfd5b82618ffabee1fb1e64f9f` |
 | 必要なランタイムと起動手順、署名の有無、起動時の注意 | 追加のランタイムは不要（.NET 10.0.16 を同梱）。ZIP を展開して `app/Apeiron.Prototype.exe` を起動する（[手順](../../avalonia/docs/author-check.md)）。電子署名なし。ダウンロード時に Chrome が「危険なダウンロードがブロックされました」と止め、起動時にも警告が出た |
-| 起動（作者の実機） | 1 回目・2 回目・4 回目とも PASS。3 回目（画面の変更なし）、5 回目（写真の名前の出し方だけの変更）、6 回目（レビューの 2 件の修正）は NOT TESTED。1 回目は Windows 11 26H2。「Windows によって PC が保護されました」と出たが、起動できた |
-| 通信の観察 | 観察できた範囲は PASS。起動 4 回・約 26 秒（6 回目の配布物。架空の RAW の表示を含む）で、アプリと子プロセスの通信 0 件。G05 全体は NOT TESTED |
+| 起動（作者の実機） | 1 回目・2 回目・4 回目とも PASS。3 回目（画面の変更なし）、5 回目（写真の名前の出し方だけの変更）、6 回目（レビューの 2 件の修正）、7 回目（検索と測定）は NOT TESTED。1 回目は Windows 11 26H2。「Windows によって PC が保護されました」と出たが、起動できた |
+| 通信の観察 | 観察できた範囲は PASS。起動 4 回・約 28 秒（7 回目の配布物。架空の RAW の表示を含む。測定中の起動は対象外）で、アプリと子プロセスの通信 0 件。G05 全体は NOT TESTED |
 | 日本語入力（作者の実機） | 1 回目は PASS。2 回目は文節の表示を中心に確認し、問題なし（例文 7 の再変換を含む）。1 回目は、メモ・ノートとも変換自体に問題なし。例文 7 の再変換もでき、再起動後も例文と同じ。**「今変換中の範囲が分かりづらい」という指摘あり** |
 | 原文の保持 | PASS |
 | 保存の中断 | PASS。3 か所 × 20 回をメモとノートで行い、計 120 回とも完全な旧版か新版。置き換えた瞬間の 40 回も新版は完全 |
 | 保存の競合（[競合ファイル](../../shared/schema.md)） | 修正後は PASS。1 回目の配布物には下の 3 件、2 回目には復旧の 1 件の問題がある |
 | 仕様との違いと、比較への影響 | 仕様との違いは見つかっていない。下の「Avalonia の日本語入力で補うもの」が比較に影響する |
 | 未解決の質問 | `coreclr.dll` の配布条件の照合（ChatGPT） |
-| 作者の判断（続行／修正／中止）と日付 | 続行（2027-01-02）。範囲は RAW のプレビューの実装だけで、検索・測定・3 画面の統合には進まない |
+| 作者の判断（続行／修正／中止）と日付 | 続行（2027-01-02）。まず RAW のプレビューだけを実装し、その再レビューの後、同じ日に「検索と測定へ進む」と判断。3 画面の統合は範囲外 |
 
 **中間レビューへの対応（2027-01-01）**　[ChatGPT の中間レビュー](https://github.com/MakotoKasai/apeiron-prototype/pull/6#issuecomment-8282006095)を受け、作者が「修正後に再レビュー」と判断しました。指摘の 3 件はどれも、追加した試験で修正前のコード（`948ca54`、アプリは `7c56bf8` と同じ）でも再現しました。**前回の報告で保存の競合を PASS としたのは誤りで、この 3 つの場面を試していませんでした。** 修正は `bff0f22` までに入り、[Windows の自動環境](https://github.com/MakotoKasai/apeiron-prototype/actions/runs/53146724572)で 97 件すべて成功（省略 0 件）、Ubuntu では 92 件成功（Windows 専用の 5 件を省略）しました。
 
@@ -39,10 +39,22 @@
 - 原本の保護：写真のフォルダは読み取り専用で開く。試し撮りの複製 3 枚（1 枚は向きの情報だけを縦に書き換えたもの）で P01〜P03 の操作をし、中身・大きさ・更新日時・ファイルの一覧が変わらず、書き込みで開いた記録もないことを、OS への呼び出しの記録で確かめた（Linux、窓を出さない方式）
 - 作る途中で見つけて直したもの：縦位置の画像がずれて欠ける（Avalonia の `LayoutTransformControl` で、後から回転を変えたとき。自前の描画に替えた）、選んだ写真より一覧の画像を先に読む場合がある
 - **色：試し撮りの RAW には Adobe RGB の指定があるが、埋め込み JPEG にはその情報が付いていない。** 試作は sRGB として表示するので、色が少し浅く見える可能性がある。作者の見比べでは違いは見えなかった。仕様に決まりがなく、両候補にかかわるため、変換は加えていない
-- 範囲に入れていないもの：検索、計測（先読みなしの切り替えを含む）、写真の画面で選んだ写真のメモを開くような画面どうしの連携
+- 範囲に入れていないもの：写真の画面で選んだ写真のメモを開くような画面どうしの連携
 - **作者の実機での回答（2027-01-02、4 回目の配布物、コピーした RAW）**：縦位置は 2 枚あり、どちらも正しい向き。左右キーで送る・押し続ける操作で、選んだ写真と画像は合っていた。広げて戻っても、撮影メモの画面と往復しても、選択とスクロールの位置は残った。操作の前後でフォルダの一覧は一致。「今のところ Photo Mechanic より早く動作し、色も特に違いはみえません」（体感と見た目の感想で、測定ではない）
 - 写真の名前：作者の要望で「写真 A」などの表示をやめ、一覧・拡大・撮影メモの画面とも、拡張子を除いたファイル名にした（5 回目の配布物。[自動試験](https://github.com/MakotoKasai/apeiron-prototype/actions/runs/53213623846)は Windows 127 件、Ubuntu 122 件とも成功）。共通データと保存の形式は変えていない。同じ条件で比べるため、Tauri 版でも同じ表示にする
 - 未確認：別の撮影設定の RAW、約 150 枚の実際の RAW（実機で使った枚数は聞いていない）、速さの測定。一覧の画像はすべてメモリに持つので、数千枚のフォルダでは使用量が増える（1 枚約 0.1 MB）
+
+**検索（P04）と性能の測定（2027-01-02）**　[Windows の自動環境](https://github.com/MakotoKasai/apeiron-prototype/actions/runs/53218460706)で 140 件すべて成功（省略 0 件）、Ubuntu では 135 件成功（Windows 専用の 5 件を省略）です。
+
+- 検索：撮影メモ・ノートの画面の左上で、開いているフォルダのメモの、保存済みの本文を探す。語に区切らず、そのままの文字の並びで比べる（`instr`）ので、1 文字の日本語でも見つかる。取り込み時の原文、競合ファイル、未保存の内容は対象にしない。結果を選ぶと写真とメモが開き、未保存の編集があれば先に尋ねる。「光」「構図」「ひかり」は 1 件・1 件・0 件
+- 架空の 10 万件：「光」10,000 件、「構図」4,000 件、「食後の」2,000 件、「海岸」0 件で、ID の集合も共通の期待値と一致。通常の検索と同じ比べ方で、追加の索引は作らない（作成時間 0）。SQLite 3.54.0、データベースは 2,674,688 バイト。読み取り専用で開く
+- 測定の方法：配布物の `measure.py` が、決めた順にアプリを起動する。アプリは自分の窓へ、Windows の打鍵としてキーを送り、時刻を記録する。窓が手前になければキーを送らず、その回を止める。写真の名前、場所、打った文は記録しない
+- **終わりの時刻：Avalonia の描画の部品が、その内容を含む描画を終えたという知らせ（`compositor_batch_rendered`）。モニターに出るまでの時間は含まない。** 描き始める直前に次の写真へ移っていれば `undrawn` とし、別の写真の描画で埋めない（試験で確認）
+- 始まりの時刻：B03 はアプリがキーを受け取った時刻。B04 はキーを送る直前（IME が先に受け取るため。共通の測定票 7 章）。B01 は、起動を指示した時刻で、ダブルクリックの処理は含まない
+- B04 の文と、画像を読み込んでいる間の作り方：作者が両候補共通で決め（2027-01-02）、共通の測定票 7 章に書いた。Tauri 版にも同じ条件がかかる
+- 自動環境での試運転：架空の RAW 12 枚（1 枚は壊れたもの）で、B04 以外の全条件が最後まで動き、共通の集計が受け取れた。壊れた 1 枚だけが `failed`。再起動せずに初回を測ろうとすると止まる。**ここで出た時間は性能の値として使わない**
+- **未確認：実際の IME での B04。** 自動環境には日本語入力を 8 分以内に入れられず、IME の代わりに変換中の文字を入れる試験だけを行った。実機では、測る前に 1 分ほど試す手順を先頭に置いた
+- 未確認：約 150 枚の実際の RAW での測定、録画での比較、HDD
 
 **RAW のプレビューのレビューへの対応（2027-01-02）**　[ChatGPT のレビュー](https://github.com/MakotoKasai/apeiron-prototype/pull/6#issuecomment-8293265355)の 2 件は、どちらも追加した試験を修正前のコードで動かして再現しました。[Windows の自動環境](https://github.com/MakotoKasai/apeiron-prototype/actions/runs/53214815529)で 134 件すべて成功（省略 0 件）、Ubuntu では 129 件成功（Windows 専用の 5 件を省略）です。
 
@@ -122,21 +134,21 @@
 | P01 | `4b2ee91` | Windows Server 2025（GitHub Actions）、作者の Windows 11 26H2 | [自動試験](https://github.com/MakotoKasai/apeiron-prototype/actions/runs/53159185784)で、見えている範囲からの読み込み、全部を待たない操作、縦位置、壊れた 1 枚だけのエラーに成功（架空の RAW と代用画像）。実機では、実際の RAW の縦位置 2 枚が正しい向きで、表示に問題の報告なし | PASS | 壊れた写真は架空のものだけで確認。多数の RAW は測定のときに確認（作者） |
 | P02 | `4b2ee91` | Windows Server 2025（GitHub Actions）、作者の Windows 11 26H2 | [自動試験](https://github.com/MakotoKasai/apeiron-prototype/actions/runs/53159185784)で、画面内に収まること、左右キー、遅れて届いた画像を捨てること、戻ったときの位置に成功。実機でも、画像と選択の一致、押し続ける操作、戻ったときの選択とスクロールの位置に問題なし | PASS | なし |
 | P03 | `7c56bf8`、`d2b3445` | Windows Server 2025（GitHub Actions）、作者の Windows 11 26H2 | [自動試験](https://github.com/MakotoKasai/apeiron-prototype/actions/runs/53108120615)と配布物の自動操作で原文・本文・対応が一致し、写真 C に前のメモは出ない。実機でも編集・保存・再起動に問題の報告なし | PASS | なし |
-| P04 | — | — | 検索は範囲外 | NOT TESTED | 検索の可否は不明。続行の判断後に実施（Claude、作者） |
+| P04 | `7783a5d` | Windows Server 2025（GitHub Actions） | [自動試験](https://github.com/MakotoKasai/apeiron-prototype/actions/runs/53218460706)で、P03 の後に「光」「構図」が 1 件ずつ、「ひかり」が 0 件。結果から開いた写真が一致。10 万件の件数と ID の集合も期待値と一致 | PASS | 実機での使い勝手は未確認。7 回目の配布物で確認（作者） |
 | P05 | `7c56bf8` | Windows Server 2025（GitHub Actions）、作者の Windows 11 26H2 | [自動試験](https://github.com/MakotoKasai/apeiron-prototype/actions/runs/53108120615)では見出し・箇条書き・画像の表示と段落外の一致に成功。実機で見出しと箇条書きを書く操作は未実施 | NOT TESTED | 実機での見え方が不明。続行の判断後に作者が確認 |
 | P06 | `7c56bf8` | Windows Server 2025（GitHub Actions）、作者の Windows 11 26H2 | [自動試験](https://github.com/MakotoKasai/apeiron-prototype/actions/runs/53108120615)では切り替えと終了の保存・破棄・キャンセル、保存の失敗に成功。実機ではメモの切り替えでのキャンセルと破棄に問題なし | NOT TESTED | 実機でのノートと保存の失敗は未確認。続行の判断後に作者が確認 |
 | G01 | `d2b3445` | Windows Server 2025（GitHub Actions） | 中断：[自動試験](https://github.com/MakotoKasai/apeiron-prototype/actions/runs/53155329663)で書き込み中・置換直前の 80 回は完全な旧版、置換直後の 40 回と置き換えた瞬間の 40 回は完全な新版。競合：以前の項目に加え、保存の重なり、一致を確かめた後の外部変更と削除、元のファイルの削除後の再起動、途中で止まった保存の復旧をメモとノートで確認 | PASS | `7c56bf8` ではレビューの 3 件、`bff0f22` では復旧の 1 件が不合格だった。停電は対象外 |
 | G02 | `7c56bf8`、`d2b3445` | Windows Server 2025（GitHub Actions） | [自動試験](https://github.com/MakotoKasai/apeiron-prototype/actions/runs/53108120615)で LF と CRLF の見本の段落外がバイト単位で一致。索引の作り直し後も `verify --stage p05` に成功 | PASS | なし |
 | G03 | `7c56bf8` | 作者の Windows 11 26H2、ATOK 36.0.5 | メモ・ノートとも変換自体に問題なし。例文 7 の再変換もでき、再起動後も例文と同じ。例文ごとの結果は、問題のあったものだけを尋ねる形で確認 | PASS | 変換中の範囲が分かりづらい（合格の条件の外）。`bff0f22` の技術検証で改善し、作者が実機で確認した |
 | G04 | `4b2ee91` | 公開しない環境（Linux、窓を出さない方式）、作者の Windows 11 26H2 | Linux では試し撮りの RAW の複製 3 枚で P01〜P03 を行い、中身・大きさ・更新日時・一覧が一致し、読み取りだけで開いていた。実機ではコピーした RAW で P01・P02 を行い、前後の一覧が一致 | PASS | 実機では RAW に付いたメモの編集（P03）を行っていない。メモの保存先は作業フォルダの中だけ |
-| G05 | `7c56bf8`、`d2b3445`、`4b2ee91` | Windows Server 2025（GitHub Actions）、作者の Windows 11 26H2 | [観察](https://github.com/MakotoKasai/apeiron-prototype/actions/runs/53108120615)ではアプリと子プロセスの通信 0 件、外部の宛先への問い合わせ 0 件。許可しない画像とスクリプトは動かない。実機のオフライン操作も問題なし（いずれも個別に PASS） | NOT TESTED | P04 が未実装。P01・P02 のオフラインの実機は未確認。OS の中核が行う共有フォルダの通信と Windows エラー報告は観察の対象外。続行後に全体を確認（Claude、作者） |
+| G05 | `7c56bf8`、`d2b3445`、`4b2ee91` | Windows Server 2025（GitHub Actions）、作者の Windows 11 26H2 | [観察](https://github.com/MakotoKasai/apeiron-prototype/actions/runs/53108120615)ではアプリと子プロセスの通信 0 件、外部の宛先への問い合わせ 0 件。許可しない画像とスクリプトは動かない。実機のオフライン操作も問題なし（いずれも個別に PASS） | NOT TESTED | P04 と、P01・P02 のオフラインの実機は未確認。OS の中核が行う共有フォルダの通信と Windows エラー報告は観察の対象外。続行後に全体を確認（Claude、作者） |
 | G06 | `7c56bf8` | — | 依存の版とライセンスは確認し、表示を配布物に同梱 | NOT TESTED | `coreclr.dll` の配布条件は [Microsoft の説明](https://github.com/dotnet/core/blob/main/license-information-windows.md)が根拠。条文との照合が必要（ChatGPT） |
-| G07 | `7c56bf8` | 作者の Windows 11 26H2 | 起動・保存・再起動は問題の報告なし（個別に PASS）。Chrome がダウンロードを止め、起動時に「Windows によって PC が保護されました」と出た | NOT TESTED | P04 などが未実装。開発用 SDK がない PC かどうかは未確認。3 回目の `d2b3445`、5 回目の `4e7f558`、6 回目の `4d1125e` は自動環境だけで確認。4 回目の `4b2ee91` は実機で RAW のプレビューを確認。続行後に P01〜P05 を通して確認（作者） |
-| B01 | — | — | 測定は範囲外 | NOT TESTED | 続行の判断後に実施（Claude、作者） |
-| B02 | — | — | 測定は範囲外 | NOT TESTED | 続行の判断後に実施（Claude、作者） |
-| B03 | — | — | 測定は範囲外 | NOT TESTED | 続行の判断後に実施（Claude、作者） |
-| B04 | — | — | 測定は範囲外 | NOT TESTED | 続行の判断後に実施（Claude、作者） |
-| B05 | — | — | 測定は範囲外 | NOT TESTED | 続行の判断後に実施（Claude、作者） |
+| G07 | `7c56bf8` | 作者の Windows 11 26H2 | 起動・保存・再起動は問題の報告なし（個別に PASS）。Chrome がダウンロードを止め、起動時に「Windows によって PC が保護されました」と出た | NOT TESTED | P04 の実機は未確認。開発用 SDK がない PC かどうかは未確認。3 回目の `d2b3445`、5 回目の `4e7f558`、6 回目の `4d1125e`、7 回目の `7783a5d` は自動環境だけで確認。4 回目の `4b2ee91` は実機で RAW のプレビューを確認。続行後に P01〜P05 を通して確認（作者） |
+| B01 | `7783a5d` | Windows Server 2025（GitHub Actions、架空の RAW 12 枚） | [試運転](https://github.com/MakotoKasai/apeiron-prototype/actions/runs/53218460706)で、起動の記録ができることだけを確認。性能の値ではない | NOT TESTED | 速さは不明。7 回目の配布物で測定（作者） |
+| B02 | `7783a5d` | Windows Server 2025（GitHub Actions、架空の RAW 12 枚） | [試運転](https://github.com/MakotoKasai/apeiron-prototype/actions/runs/53218460706)で、3 つの時点の記録ができることだけを確認。性能の値ではない | NOT TESTED | 速さは不明。7 回目の配布物で測定（作者） |
+| B03 | `7783a5d` | Windows Server 2025（GitHub Actions、架空の RAW 12 枚） | [試運転](https://github.com/MakotoKasai/apeiron-prototype/actions/runs/53218460706)で、標準・先読みなし・長押しの記録ができることだけを確認。性能の値ではない | NOT TESTED | 速さは不明。7 回目の配布物で測定（作者） |
+| B04 | `7783a5d` | Windows Server 2025（GitHub Actions、画面のない試験） | IME の代わりの入力で、4 条件 × 20 回の記録と、違う文字を失敗にすることを確認 | NOT TESTED | 実際の IME では動作も未確認。7 回目の配布物で試してから測定（作者） |
+| B05 | `7783a5d` | Windows Server 2025（GitHub Actions、架空の RAW 12 枚） | [試運転](https://github.com/MakotoKasai/apeiron-prototype/actions/runs/53218460706)で、4 語 × 5 回の記録と、件数・中身の照合ができることだけを確認。性能の値ではない | NOT TESTED | 速さは不明。7 回目の配布物で測定（作者） |
 | M01 | — | — | 保守性の試験は範囲外 | NOT TESTED | 続行の判断後に実施（Claude、作者） |
 | M02 | — | — | 保守性の試験は範囲外 | NOT TESTED | 続行の判断後に実施（Claude、作者） |
 | M03 | — | — | 保守性の試験は範囲外 | NOT TESTED | 続行の判断後に実施（Claude、作者） |
