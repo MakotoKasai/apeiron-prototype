@@ -37,6 +37,47 @@ def make_link(test: unittest.TestCase, target: Path, link: Path) -> None:
         test.skipTest("リンクの作成権限がない（WinError 1314）")
 
 
+def make_folder_link(test: unittest.TestCase, target: Path, link: Path) -> None:
+    """フォルダへのリンクを作る。Windows では、作成権限の要らないジャンクションを使う。"""
+    if os.name == "nt":
+        import _winapi
+        _winapi.CreateJunction(str(target), str(link))
+    else:
+        make_link(test, target, link)
+
+
+class AccessLog:
+    """with の間に、folder の中を開くか列挙した処理を記録する。リンク経由も含む。"""
+
+    active: "AccessLog | None" = None
+    installed = False
+
+    def __init__(self, folder: Path):
+        self.folder = os.path.realpath(folder)
+        self.found: list[str] = []
+
+    def __enter__(self) -> "AccessLog":
+        if not AccessLog.installed:  # 監査フックは外せないので、1 度だけ登録する
+            sys.addaudithook(AccessLog.hook)
+            AccessLog.installed = True
+        AccessLog.active = self
+        return self
+
+    def __exit__(self, *_) -> None:
+        AccessLog.active = None
+
+    @staticmethod
+    def hook(event: str, args: tuple) -> None:
+        log = AccessLog.active
+        if log is None or event not in ("open", "os.scandir", "os.listdir"):
+            return
+        if isinstance(args[0], (str, os.PathLike)):
+            AccessLog.active = None  # 調べる処理そのものは記録しない
+            if Path(os.path.realpath(args[0])).is_relative_to(log.folder):
+                log.found.append(event)
+            AccessLog.active = log
+
+
 def snapshot(folder: Path) -> dict[str, bytes]:
     return {p.relative_to(folder).as_posix(): p.read_bytes()
             for p in folder.rglob("*") if p.is_file()}
@@ -430,6 +471,79 @@ class ConflictTest(AreaCase):
                         self.assertEqual(snapshot(self.root), before)
                     path.unlink()
         self.assertEqual(run("clean", "--out", self.out, "--yes")[0], 0)
+
+
+class OutsideTest(AreaCase):
+    """リンクの先にある領域外のフォルダとファイルを、列挙も読み込みもせずに止まる。"""
+
+    CONFLICT = "sample.conflict-1.md"
+
+    def setUp(self):
+        super().setUp()
+        area.prepare(self.out)
+        self.outside = self.root / "outside"
+
+    def assert_stops(self, name: str) -> None:
+        before = snapshot(self.root)
+        with AccessLog(self.outside) as log:
+            with self.assertRaises(area.AreaError):
+                area.find_conflicts(self.out, "avalonia")
+            for stage in area.STAGES:
+                with self.assertRaises(area.AreaError):
+                    area.verify(self.out, "avalonia", stage)
+            results = [run(*command, "--out", self.out) for command in
+                       (("verify",), ("clean",), ("clean", "--yes"))]
+        self.assertEqual(log.found, [])
+        for code, text in results:
+            self.assertEqual(code, 2)
+            self.assertIn(name or "リンク", text)
+            self.assertNotIn(self.CONFLICT, text)
+            self.assertNotIn(str(self.root), text)
+        self.assertEqual(snapshot(self.root), before)
+
+    def check_folder(self, name: str) -> None:
+        link = self.out / name
+        folder = name if name == ConflictTest.MEMOS else ConflictTest.NOTES
+        (self.out / folder / self.CONFLICT).write_bytes("外の編集".encode())
+        os.rename(link, self.outside)
+        make_folder_link(self, self.outside, link)
+        # 記録の仕組みが、リンク経由の列挙を見つけられることも確かめる
+        with AccessLog(self.outside) as log:
+            os.listdir(link)
+        self.assertEqual(log.found, ["os.listdir"])
+        self.assert_stops(name)
+        self.assertTrue(link.is_symlink() or link.is_junction())
+
+    def test_area_itself(self):
+        self.check_folder("")
+        with AccessLog(self.outside) as log, self.assertRaises(area.AreaError):
+            area.prepare(self.out)
+        self.assertEqual(log.found, [])
+
+    def test_candidate(self):
+        self.check_folder("avalonia")
+
+    def test_workspace(self):
+        self.check_folder("avalonia/workspace")
+
+    def test_memos(self):
+        self.check_folder(ConflictTest.MEMOS)
+
+    def test_notes(self):
+        self.check_folder(ConflictTest.NOTES)
+
+    def test_files(self):
+        self.outside.mkdir()
+        for name in (f"avalonia/{MEMO_A}", f"{ConflictTest.MEMOS}/extra.md", area.MARKER):
+            link, target = self.out / name, self.outside / "file"
+            if link.exists():
+                os.rename(link, target)
+            else:
+                target.write_bytes(b"x")
+            make_link(self, target, link)
+            self.assert_stops(name)
+            link.unlink()
+            os.rename(target, link)
 
 
 class SearchTest(AreaCase):

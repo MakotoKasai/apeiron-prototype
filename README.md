@@ -62,7 +62,7 @@ py benchmarks/summarize.py benchmarks/sample/trials-synthetic.csv --plan benchma
 - 3 で、すべての行が `PASS` になる
 - 4 で、[集計例](benchmarks/sample/summary-synthetic.csv)と同じ内容が表示される。架空のログにはわざと欠落を入れてあるため、「注意」も表示される
 
-自動試験は次の 2 つです。どちらも最後に `OK` と出れば成功です。Windows でリンクを作る権限がない場合は、リンクを使う 5 件だけが理由付きで省略され、`OK (skipped=5)` と出ます。
+自動試験は次の 2 つです。どちらも最後に `OK` と出れば成功です。Windows でリンクを作る権限がない場合は、リンクを使う 6 件だけが理由付きで省略され、`OK (skipped=6)` と出ます。
 
 ~~~powershell
 py -m unittest discover -s shared/test-data/tests
@@ -81,6 +81,7 @@ py -m unittest discover -s benchmarks/tests
 | 前回と写真の指定が違います | 別の `--out` を指定するか、片付けてから実行する |
 | ファイルを読み書きできません | 空き容量と書き込み権限を確かめ、試作アプリを閉じてから実行する |
 | 想定外のファイルかリンクがある | 表示された名前を確かめ、別の場所へ移してから片付ける |
+| `verify` が「試験領域にリンクが…」で止まる | リンク先は調べていない。表示されたリンクを取り除いてから、もう一度実行する |
 | 検索用データの件数か ID が合わない | 変更された可能性があります。片付けて作り直す |
 
 `--out` を指定したときは、ほかのコマンドにも同じ `--out` を付けます。
