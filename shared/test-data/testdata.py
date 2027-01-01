@@ -73,6 +73,12 @@ def cmd_verify(args: argparse.Namespace) -> int:
         for name, ok, detail in area.verify(args.out, candidate, args.stage):
             failed += not ok
             print(f"  {'PASS' if ok else 'FAIL'} {name}: {detail}")
+        conflicts = area.find_conflicts(args.out, candidate)
+        if conflicts:
+            print(f"  注意 競合ファイルが {len(conflicts)} 件残っています（検索とメモの件数には"
+                  "含めていません）。元のファイルと見比べてください。")
+            for name in conflicts:
+                print(f"    {name}")
     return 1 if failed else 0
 
 

@@ -110,7 +110,21 @@ def build_files(raw_folder: Path | None) -> dict[str, bytes]:
 
 # ---- 試験領域 -------------------------------------------------------------
 
+def _is_link(path: Path) -> bool:
+    return path.is_symlink() or path.is_junction()
+
+
+def _refuse_linked_root(out: Path) -> None:
+    """試験領域そのものか目印がリンクなら、中を見る前に止める。"""
+    if _is_link(out):
+        raise AreaError("--out がリンクのため中止しました。リンク先は調べていません。"
+                        "リンクではない場所を指定してください。")
+    if _is_link(out / MARKER):
+        raise AreaError(f"{MARKER} がリンクのため中止しました。リンク先は調べていません。")
+
+
 def _read_marker(out: Path) -> dict | None:
+    _refuse_linked_root(out)
     path = out / MARKER
     if not path.is_file():
         return None
@@ -170,9 +184,10 @@ def prepare(out: Path, candidates: tuple[str, ...] = CANDIDATES,
     files = build_files(raw_folder)
     source = "sample" if raw_folder is None else str(raw_folder)
 
+    _refuse_linked_root(out)
     if out.exists() and not out.is_dir():
         raise AreaError("--out と同じ名前のファイルがあります。別の場所を指定してください。")
-    marker = _read_marker(out) if out.exists() else None
+    marker = _read_marker(out)
     if marker is None:
         if out.exists() and any(out.iterdir()):
             raise AreaError("--out に、この道具が作ったものではないファイルがあります。"
@@ -222,11 +237,13 @@ def _is_expected(relative: str, sample_photos: bool) -> bool:
         re.fullmatch(pattern, inside) for pattern in EXPECTED_PATTERNS)
 
 
-def _scan(out: Path, sample_photos: bool) -> tuple[list[Path], list[Path], list[str]]:
-    """（ファイル, フォルダ, 想定外の名前）を返す。リンクはたどらず、想定外とする。"""
+def _scan(out: Path, sample_photos: bool
+          ) -> tuple[list[Path], list[Path], list[str], list[str]]:
+    """（ファイル, フォルダ, 想定外のファイル名, リンク名）を返す。リンクはたどらない。"""
     files: list[Path] = []
     folders: list[Path] = []
     unexpected: list[str] = []
+    links: list[str] = []
 
     def walk(folder: Path) -> None:
         with os.scandir(folder) as entries:
@@ -234,7 +251,7 @@ def _scan(out: Path, sample_photos: bool) -> tuple[list[Path], list[Path], list[
                 path = Path(entry.path)
                 relative = path.relative_to(out).as_posix()
                 if entry.is_symlink() or entry.is_junction():
-                    unexpected.append(relative)
+                    links.append(relative)
                 elif entry.is_dir(follow_symlinks=False):
                     folders.append(path)
                     walk(path)
@@ -245,7 +262,38 @@ def _scan(out: Path, sample_photos: bool) -> tuple[list[Path], list[Path], list[
                     unexpected.append(relative)
 
     walk(out)
-    return files, folders, unexpected
+    return files, folders, unexpected, links
+
+
+def _scan_without_links(out: Path) -> list[str]:
+    """試験領域のファイル名をすべて返す。リンクが 1 件でもあれば、たどらずに止まる。"""
+    marker = require_area(out)
+    files, _, unexpected, links = _scan(out, marker["source"] == "sample")
+    if links:
+        shown = "".join(f"\n  {name}" for name in links[:10])
+        raise AreaError(f"試験領域にリンクが {len(links)} 件あるため中止しました。リンク先は"
+                        f"調べていません。リンクを取り除いてからやり直してください。{shown}")
+    return [path.relative_to(out).as_posix() for path in files] + unexpected
+
+
+def find_conflicts(out: Path, candidate: str) -> list[str]:
+    """メモとノートのフォルダに残る競合ファイルを、out から見た名前で返す。"""
+    return _pick_conflicts(_scan_without_links(out), candidate)
+
+
+def _pick_conflicts(found_names: list[str], candidate: str) -> list[str]:
+    """点検済みの名前だけから競合ファイルを選ぶ。ファイルには触れない。"""
+    found = []
+    for folder in ("memos", "notes"):
+        prefix = f"workspace/{folder}/"
+        inside = f"{candidate}/{prefix}"
+        # 元のファイルが失われていても見分けられるよう、生成する名前も元の候補にする
+        files = {n.removeprefix(inside) for n in found_names
+                 if n.startswith(inside) and "/" not in n.removeprefix(inside)}
+        names = files | {n.removeprefix(prefix) for n in EXPECTED_FILES if n.startswith(prefix)}
+        found += [f"{inside}{name}" for name in sorted(files)
+                  if records.conflict_original(name, names)]
+    return found
 
 
 def clean(out: Path, execute: bool) -> list[str]:
@@ -253,10 +301,9 @@ def clean(out: Path, execute: bool) -> list[str]:
 
     想定外のファイルが 1 件でもあれば、何も消さずに止まる。
     """
+    _refuse_linked_root(out)
     if not out.exists():
         return []
-    if out.is_symlink() or out.is_junction():
-        raise AreaError("--out がリンクのため、片付けを中止しました。")
     if not (out / MARKER).is_file():
         raise AreaError("目印のない場所なので、何も消していません。")
     try:
@@ -266,12 +313,17 @@ def clean(out: Path, execute: bool) -> list[str]:
     if not isinstance(marker, dict) or marker.get("kind") != MARKER_KIND:
         raise AreaError("試験領域の目印ではないため、何も消していません。")
 
-    files, folders, unexpected = _scan(out, marker.get("source") == "sample")
+    files, folders, unexpected, links = _scan(out, marker.get("source") == "sample")
+    conflicts = [name for candidate in CANDIDATES
+                 for name in _pick_conflicts(unexpected, candidate)]
+    unexpected = sorted(unexpected + links)
     if unexpected:
         shown = "".join(f"\n  {name}" for name in unexpected[:10])
         rest = f"\n  ほか {len(unexpected) - 10} 件" if len(unexpected) > 10 else ""
-        raise AreaError(f"想定外のファイルかリンクが {len(unexpected)} 件あるため、"
-                        f"何も消していません。別の場所へ移してからやり直してください。{shown}{rest}")
+        guide = (f"\nこのうち {len(conflicts)} 件は、保存が競合したときの編集内容です。元のファイルと"
+                 "見比べ、必要な内容を試験領域の外へ移してください。") if conflicts else ""
+        raise AreaError(f"想定外のファイルかリンクが {len(unexpected)} 件あるため、何も消していません。"
+                        f"別の場所へ移してからやり直してください。{shown}{rest}{guide}")
     if execute:
         # 点検したファイルだけを 1 件ずつ消し、フォルダは空のときだけ消す。点検の後に
         # 加わったファイルは消えない。途中で失敗してもやり直せるよう、目印は最後に消す。
@@ -291,7 +343,12 @@ STAGES = ("initial", "p03", "p05")
 
 
 def verify(out: Path, candidate: str, stage: str) -> list[tuple[str, bool, str]]:
-    """操作の段階ごとに記録を照合し、（項目, 合否, 説明）の一覧を返す。"""
+    """操作の段階ごとに記録を照合し、（項目, 合否, 説明）の一覧を返す。
+
+    競合ファイルは検索と件数に含めない。残っているかは find_conflicts で別に調べる。
+    試験領域にリンクがあれば、領域外を読まないよう、照合を始める前に止まる。
+    """
+    _scan_without_links(out)
     marker = require_area(out)
     if candidate not in marker["complete"]:
         raise AreaError(f"{candidate} の試験データがありません。先に prepare を実行してください。")
@@ -327,8 +384,9 @@ def verify(out: Path, candidate: str, stage: str) -> list[tuple[str, bool, str]]
             raise records.RecordError("本文が期待と違うか、本文以外が変わっています")
 
     def check_search() -> str:
+        conflicts = {out / name for name in find_conflicts(out, candidate)}
         memos = [records.read_memo(p.read_bytes())
-                 for p in sorted((base / "workspace/memos").glob("*.md"))]
+                 for p in sorted((base / "workspace/memos").glob("*.md")) if p not in conflicts]
         if len(memos) != 2:
             raise records.RecordError(f"撮影メモは 2 件のはずが {len(memos)} 件です")
         a, b = [records.ID_A], [records.ID_B]

@@ -14,7 +14,7 @@ apeiron の技術候補を比較するための試作と検証
 | [benchmarks/](benchmarks/README.md) | 計測ログの形式、集計、架空のログ |
 | docs/ | [実機測定票](docs/measurement-sheet.md)、[日本語入力の確認票](docs/ime-check.md)、[通信の確認手順](docs/network-check.md)、[共通ツール](docs/tools.md)、報告（[Avalonia](docs/reports/avalonia.md)・[Tauri](docs/reports/tauri.md)） |
 
-設計は [apeiron-concept の d01f9ac](https://github.com/MakotoKasai/apeiron-concept/tree/d01f9ac9a646d244f1a948518ae5e848aaaf577e) を基準にしています。
+設計は [apeiron-concept の fd1604b](https://github.com/MakotoKasai/apeiron-concept/tree/fd1604b74c442acfd5b82618ffabee1fb1e64f9f) を基準にしています。
 
 ## 必要なもの
 
@@ -62,7 +62,7 @@ py benchmarks/summarize.py benchmarks/sample/trials-synthetic.csv --plan benchma
 - 3 で、すべての行が `PASS` になる
 - 4 で、[集計例](benchmarks/sample/summary-synthetic.csv)と同じ内容が表示される。架空のログにはわざと欠落を入れてあるため、「注意」も表示される
 
-自動試験は次の 2 つです。どちらも最後に `OK` と出れば成功です。Windows でリンクを作る権限がない場合は、リンクを使う 5 件だけが理由付きで省略され、`OK (skipped=5)` と出ます。
+自動試験は次の 2 つです。どちらも最後に `OK` と出れば成功です。Windows でリンクを作る権限がない場合は、リンクを使う 6 件だけが理由付きで省略され、`OK (skipped=6)` と出ます。
 
 ~~~powershell
 py -m unittest discover -s shared/test-data/tests
@@ -81,6 +81,7 @@ py -m unittest discover -s benchmarks/tests
 | 前回と写真の指定が違います | 別の `--out` を指定するか、片付けてから実行する |
 | ファイルを読み書きできません | 空き容量と書き込み権限を確かめ、試作アプリを閉じてから実行する |
 | 想定外のファイルかリンクがある | 表示された名前を確かめ、別の場所へ移してから片付ける |
+| `verify` が「試験領域にリンクが…」で止まる | リンク先は調べていない。表示されたリンクを取り除いてから、もう一度実行する |
 | 検索用データの件数か ID が合わない | 変更された可能性があります。片付けて作り直す |
 
 `--out` を指定したときは、ほかのコマンドにも同じ `--out` を付けます。
@@ -98,6 +99,7 @@ py shared/test-data/testdata.py clean --yes
 消すのは、目印のファイルがある試験領域の中の、試験用と決めた名前のファイルだけです。
 
 - **想定外のファイルやリンクが 1 件でもあれば、何も消さずに止まります。** 写真の形式や、下位のフォルダの中かどうかは問いません。表示された名前を確かめ、別の場所へ移してからやり直してください。自分で加えたノートも対象です。
+- **`sample.conflict-1.md` のような競合ファイルは、保存が競合したときの編集内容です。** 残っている間は片付けません。元のファイルと見比べ、必要な内容を試験領域の外へ移してください（[規則](shared/schema.md)）。
 - 確認だけのときも `--yes` を付けたときも、毎回点検します。
 - 見本のメモやノートを**同じ名前のまま**書き換えた内容は消えます。残したいものは先に移してください。
 
