@@ -98,7 +98,12 @@ public static class Program
             var line = Marshal.PtrToStringUni(buffer + Marshal.ReadInt32(buffer, 12),
                 Marshal.ReadInt32(buffer, 8));
             var target = line.Substring(Marshal.ReadInt32(buffer, 28) / 2, Marshal.ReadInt32(buffer, 24));
-            return (line, target) == ("暗い部分をもう少し見たい", "暗い") ? "" : $"{line} / {target}";
+            if ((line, target) != ("暗い部分をもう少し見たい", "暗い")) return $"{line} / {target}";
+            // 変換していないときの知らせでは、文節の情報を読みに行っても落ちず、何も示さない
+            const uint wmImeComposition = 0x010F;
+            SendMessage(handle, wmImeComposition, 0, 0x0018);
+            var state = window.FindControl<TextBlock>("ImeState")!.Text ?? "";
+            return state == "" ? "" : $"変換していないのに表示がある: {state}";
         }
         finally
         {

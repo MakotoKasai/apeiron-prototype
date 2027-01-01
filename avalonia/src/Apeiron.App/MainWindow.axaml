@@ -5,12 +5,14 @@
         FontFamily="Yu Gothic UI, Meiryo, Noto Sans CJK JP, IPAGothic, $Default">
   <DockPanel>
     <Border DockPanel.Dock="Bottom" BorderBrush="#CCCCCC" BorderThickness="0,1,0,0" Padding="12,8">
-      <Grid ColumnDefinitions="Auto,*,Auto">
+      <Grid ColumnDefinitions="Auto,*,Auto,Auto">
         <TextBlock x:Name="DirtyState" VerticalAlignment="Center" FontWeight="Bold" Width="90" />
         <TextBlock x:Name="Message" Grid.Column="1" VerticalAlignment="Center" TextWrapping="Wrap"
                    AutomationProperties.LiveSetting="Polite" />
+        <TextBlock x:Name="ImeState" Grid.Column="2" VerticalAlignment="Center" FontSize="12"
+                   Foreground="#555555" />
         <!-- 押しても編集欄から入力の対象が移らないようにし、変換中の文字を途中で確定させない -->
-        <Button x:Name="SaveButton" Grid.Column="2" Content="保存（Ctrl+S）" Focusable="False"
+        <Button x:Name="SaveButton" Grid.Column="3" Content="保存（Ctrl+S）" Focusable="False"
                 Margin="12,0,0,0" />
       </Grid>
     </Border>

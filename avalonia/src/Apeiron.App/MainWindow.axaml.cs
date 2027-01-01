@@ -53,6 +53,7 @@ public partial class MainWindow : Window
         _previewTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
         _previewTimer.Tick += (_, _) => ShowPreview();
         ImeReconversion.Attach(this, Editor);
+        ImeClause.Attach(this, Editor, ShowComposition);
         ShowState("");
     }
 
@@ -203,6 +204,15 @@ public partial class MainWindow : Window
         SaveButton.IsEnabled = dirty;
         Message.Text = message;
     }
+
+    /// <summary>技術検証用。IME から受け取った内容を下に出し、実機で何が届いたかを確かめられるようにする。</summary>
+    private void ShowComposition(Composition? composition) => ImeState.Text = composition switch
+    {
+        null => "",
+        { Length: > 0 } c => $"変換中 {c.Text.Length} 文字　操作中の文節：{c.Start + 1}〜{c.Start + c.Length} 文字目",
+        { HasAttributes: true } c => $"変換中 {c.Text.Length} 文字　操作中の文節：なし",
+        { } c => $"変換中 {c.Text.Length} 文字　文節の情報を取得できません",
+    };
 
     // ---- 編集と保存 ----
 
