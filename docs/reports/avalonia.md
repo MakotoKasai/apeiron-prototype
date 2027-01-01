@@ -1,6 +1,6 @@
 # Avalonia 版の報告
 
-**現在の状態：未実装。** 下の結果はすべて試験前の初期値です。
+**現在の状態：最小構成の中間報告（2027-01-01）。** 続行・修正・中止は作者の判断待ちです。対象は配布物のコミット `7c56bf8` で、その後のコミットにアプリのコードの変更はありません。
 
 ## 中間報告
 
@@ -10,18 +10,41 @@
 
 | 項目 | 記入 |
 | --- | --- |
-| 候補のコミット・配布物 | |
-| 共通部分のコミット | |
-| 必要なランタイムと起動手順、署名の有無、起動時の注意 | |
-| 起動（作者の実機） | NOT TESTED |
-| 通信の観察 | NOT TESTED |
-| 日本語入力（作者の実機） | NOT TESTED |
-| 原文の保持 | NOT TESTED |
-| 保存の中断 | NOT TESTED |
-| 保存の競合（[競合ファイル](../../shared/schema.md)） | NOT TESTED |
-| 仕様との違いと、比較への影響 | |
-| 未解決の質問 | |
+| 候補のコミット・配布物 | `7c56bf88d3c5fb6560a97e08a100e1eae7ac2e48`。[apeiron-avalonia-7c56bf8.zip](https://github.com/MakotoKasai/apeiron-prototype/actions/runs/53108120615/artifacts/18388094168)（2027-04-01 まで）、SHA-256 `510cd43150d467f59f1f87b5973f07942418ec9d8a0d33cd66707ae762d88c63` |
+| 共通部分のコミット | `c4a589f4e993c8850d1e6f9ce136a69f6de3a053`。設計は `fd1604b74c442acfd5b82618ffabee1fb1e64f9f` |
+| 必要なランタイムと起動手順、署名の有無、起動時の注意 | 追加のランタイムは不要（.NET 10.0.16 を同梱）。ZIP を展開して `app/Apeiron.Prototype.exe` を起動する（[手順](../../avalonia/docs/author-check.md)）。電子署名なし。ダウンロード時に Chrome が「危険なダウンロードがブロックされました」と止め、起動時にも警告が出た |
+| 起動（作者の実機） | PASS。Windows 11 26H2。警告は出たが起動した。警告の種類は未確認 |
+| 通信の観察 | 観察できた範囲は PASS。起動 3 回・約 21 秒で、アプリと子プロセスの通信 0 件。G05 全体は NOT TESTED |
+| 日本語入力（作者の実機） | NOT TESTED（作者に確認中）。メモ・ノートとも「変換自体は問題ない」との回答。例文 7 の再変換と、再起動後の一致は個別の回答待ち。**「今変換中の範囲が分かりづらい」という指摘あり** |
+| 原文の保持 | PASS |
+| 保存の中断 | PASS。3 か所 × 20 回をメモとノートで行い、計 120 回とも完全な旧版か新版 |
+| 保存の競合（[競合ファイル](../../shared/schema.md)） | PASS |
+| 仕様との違いと、比較への影響 | 仕様との違いは見つかっていない。下の「Avalonia の日本語入力で補うもの」が比較に影響する |
+| 未解決の質問 | `coreclr.dll` の配布条件の照合（ChatGPT）。例文 7 の再変換、再起動後の一致、起動時の警告の種類、ZIP の照合とウイルス検査の結果（作者） |
 | 作者の判断（続行／修正／中止）と日付 | |
+
+**作者の実機での回答（2027-01-01）**　Windows 11 26H2、日本語入力は ATOK 36.0.5（版は作者の回答。名前は「ATOK でなければ知らせる」という案内に訂正がなかったもの）。問題のあった例文だけを知らせる案内にしたため、例文ごとの結果は受け取っていません。
+
+- メモの日本語入力：変換自体は問題ない。変換中の範囲が分かりづらい
+- ノートの日本語入力：メモと同じ
+- 未保存の確認（写真 A から C への切り替えでのキャンセルと破棄）：問題なし
+- オフライン（機内モードでの起動・表示・編集・保存・再起動）：問題なし
+
+**変換中の範囲が分かりづらい原因**　Avalonia 12.2.2 の標準の編集欄は、変換中の文字全体に同じ下線を引きます（`TextPresenter.CreateTextLayout`）。Windows 側の処理（`Imm32InputMethod`）も、どの文節を変換しているかの情報を IME から受け取っていません。試作のコードの誤りではなく、Avalonia に同じ内容の[未解決の報告](https://github.com/AvaloniaUI/Avalonia/issues/21647)があります（2026-06-25 起票）。
+
+- 期待：変換している文節が、ほかの文節と見分けられる
+- 実測：全体が同じ下線で、見分けにくい
+- 再現：長い例文（IME09 など）を変換し、確定前に左右キーで文節を移る
+- 影響：G03 の合格の条件には含まれないが、長い文を書くときの負担になる。制作ノートが中心の apeiron では軽くない
+- 次の確認：続行する場合、文節の情報を IME から受け取り、変換中の文節だけ太い下線などで示す処理を試す。直せるかは未確認（担当：Claude、見え方の確認は作者）
+
+**Avalonia の日本語入力で補うもの**　確定後の再変換（実装済み、約 150 行）と、変換中の文節の表示（未実装）の 2 つです。どちらも Avalonia が対応するまで自分で保守することになります。Tauri 版でどう見えるかは未確認です。
+
+**Chrome が配布物を止めた件**　[調査](https://github.com/MakotoKasai/apeiron-prototype/actions/runs/53123667302)では、全 259 件が正規の部品か同じコミットから作り直したものと一致し、Microsoft Defender と ClamAV の検出は 0 件でした。理由は外からは分かりません。署名と配布の実績がないことが影響した可能性があります（推測）。署名なしで配る限り、ほかの人の PC でも起こり得ます。
+
+**残るリスク**　変換の途中で別の場所を押すと、確定前の文字が失われる可能性があります（ソースからの推測で、未確認）。保存時の外部変更の確認と置き換えの間には、ごく短い隙間が残ります。
+
+**推奨：続行**　保存の中断・競合・原文の保持に失敗がなく、実機でも起動・保存・オフラインの操作に問題の報告がないためです。条件は 2 つです。未回答の再変換と再起動後の一致に問題がないこと。続行後の最初の作業を変換中の文節の表示にし、作者が実機で見え方を確かめてから次へ進むこと。直せない場合は、その時点で続行を判断し直します。
 
 ### 主要部品
 
@@ -29,7 +52,12 @@
 
 | 部品 | 版 | 役割 | 選んだ理由 | ライセンス | 費用 | 比較への影響 |
 | --- | --- | --- | --- | --- | --- | --- |
-| | | | | | | |
+| Avalonia（Desktop、Themes.Fluent） | 12.2.2 | 画面と編集欄 | 依頼書の指定。編集欄は標準の TextBox を使い、依存を増やさない | MIT | 無料 | 再変換と文節の表示を自分で補う必要がある |
+| Markdig | 1.8.0 | Markdown の解析 | 解析だけを使い、Web の表示部品なしで安全に表示できる | BSD-2-Clause | 無料 | プレビューの表示は自作 |
+| Microsoft.Data.Sqlite／SQLitePCLRaw | 10.0.16／2.1.14 | 索引（SQLite 3.54.0） | .NET の標準的な接続部品で、SQLite を同梱できる | MIT／Apache-2.0 | 無料 | 両候補とも SQLite |
+| SkiaSharp・HarfBuzzSharp | 3.119.4・8.3.1.3 | 画像と文字の描画 | Avalonia の依存 | MIT | 無料 | 配布物に同梱が必要 |
+| .NET ランタイム | 10.0.16 | 実行環境 | 導入なしで起動できるよう同梱 | MIT。`coreclr.dll` は .NET Library License | 無料 | 同梱の分だけ配布物が大きい（ZIP は約 49 MB） |
+| xunit.v3、Avalonia.Headless | 3.2.2、12.2.2 | 自動試験だけで使用 | 画面を出さずに操作を試せる | Apache-2.0、MIT | 無料 | 配布物には含まない |
 
 ## 結果
 
@@ -37,28 +65,28 @@
 
 | ID | 対象コミット | 条件・環境 | 実測・根拠 | 状態 | 残る影響・次の確認・担当 |
 | --- | --- | --- | --- | --- | --- |
-| P01 | | | 未実装 | NOT TESTED | |
-| P02 | | | 未実装 | NOT TESTED | |
-| P03 | | | 未実装 | NOT TESTED | |
-| P04 | | | 未実装 | NOT TESTED | |
-| P05 | | | 未実装 | NOT TESTED | |
-| P06 | | | 未実装 | NOT TESTED | |
-| G01 | | | 未実装 | NOT TESTED | |
-| G02 | | | 未実装 | NOT TESTED | |
-| G03 | | | 未実装 | NOT TESTED | |
-| G04 | | | 未実装 | NOT TESTED | |
-| G05 | | | 未実装 | NOT TESTED | |
-| G06 | | | 未実装 | NOT TESTED | |
-| G07 | | | 未実装 | NOT TESTED | |
-| B01 | | | 未実装 | NOT TESTED | |
-| B02 | | | 未実装 | NOT TESTED | |
-| B03 | | | 未実装 | NOT TESTED | |
-| B04 | | | 未実装 | NOT TESTED | |
-| B05 | | | 未実装 | NOT TESTED | |
-| M01 | | | 未実装 | NOT TESTED | |
-| M02 | | | 未実装 | NOT TESTED | |
-| M03 | | | 未実装 | NOT TESTED | |
-| M04 | | | 未実装 | NOT TESTED | |
+| P01 | — | — | 写真 A・B・C の簡易表示だけを実装。RAW と一覧は範囲外 | NOT TESTED | 一覧の操作感は不明。続行の判断後に実施（Claude、作者） |
+| P02 | — | — | 拡大と前後の移動は範囲外 | NOT TESTED | 同上。続行の判断後に実施（Claude、作者） |
+| P03 | `7c56bf8` | Windows Server 2025（GitHub Actions）、作者の Windows 11 26H2 | [自動試験](https://github.com/MakotoKasai/apeiron-prototype/actions/runs/53108120615)と配布物の自動操作で原文・本文・対応が一致し、写真 C に前のメモは出ない。実機でも編集・保存・再起動に問題の報告なし | PASS | なし |
+| P04 | — | — | 検索は範囲外 | NOT TESTED | 検索の可否は不明。続行の判断後に実施（Claude、作者） |
+| P05 | `7c56bf8` | Windows Server 2025（GitHub Actions）、作者の Windows 11 26H2 | [自動試験](https://github.com/MakotoKasai/apeiron-prototype/actions/runs/53108120615)では見出し・箇条書き・画像の表示と段落外の一致に成功。実機で見出しと箇条書きを書く操作は未実施 | NOT TESTED | 実機での見え方が不明。続行の判断後に作者が確認 |
+| P06 | `7c56bf8` | Windows Server 2025（GitHub Actions）、作者の Windows 11 26H2 | [自動試験](https://github.com/MakotoKasai/apeiron-prototype/actions/runs/53108120615)では切り替えと終了の保存・破棄・キャンセル、保存の失敗に成功。実機ではメモの切り替えでのキャンセルと破棄に問題なし | NOT TESTED | 実機でのノートと保存の失敗は未確認。続行の判断後に作者が確認 |
+| G01 | `7c56bf8` | Windows Server 2025（GitHub Actions） | 中断：[自動試験](https://github.com/MakotoKasai/apeiron-prototype/actions/runs/53108120615)で書き込み中・置換直前の 80 回は完全な旧版、置換直後の 40 回は完全な新版。競合：初回、番号の衝突と欠番、保存失敗、再起動後の保持などをメモとノートで確認 | PASS | 停電は対象外 |
+| G02 | `7c56bf8` | Windows Server 2025（GitHub Actions） | [自動試験](https://github.com/MakotoKasai/apeiron-prototype/actions/runs/53108120615)で LF と CRLF の見本の段落外がバイト単位で一致。索引の作り直し後も `verify --stage p05` に成功 | PASS | なし |
+| G03 | `7c56bf8` | 作者の Windows 11 26H2、ATOK 36.0.5 | メモ・ノートとも「変換自体は問題ない」。変換中の範囲が分かりづらいとの指摘あり | NOT TESTED | 例文 7 の再変換と再起動後の一致を作者に確認中 |
+| G04 | — | — | RAW は範囲外 | NOT TESTED | 続行の判断後に、非公開の環境（Claude）と実機（作者）で確認 |
+| G05 | `7c56bf8` | Windows Server 2025（GitHub Actions）、作者の Windows 11 26H2 | [観察](https://github.com/MakotoKasai/apeiron-prototype/actions/runs/53108120615)ではアプリと子プロセスの通信 0 件、外部の宛先への問い合わせ 0 件。許可しない画像とスクリプトは動かない。実機のオフライン操作も問題なし（いずれも個別に PASS） | NOT TESTED | P01・P02・P04 が未実装。OS の中核が行う共有フォルダの通信と Windows エラー報告は観察の対象外。続行後に全体を確認（Claude、作者） |
+| G06 | `7c56bf8` | — | 依存の版とライセンスは確認し、表示を配布物に同梱 | NOT TESTED | `coreclr.dll` の配布条件は [Microsoft の説明](https://github.com/dotnet/core/blob/main/license-information-windows.md)が根拠。条文との照合が必要（ChatGPT） |
+| G07 | `7c56bf8` | 作者の Windows 11 26H2 | 起動・保存・再起動は問題の報告なし（個別に PASS）。Chrome がダウンロードを止め、起動時に警告あり | NOT TESTED | P04 などが未実装。開発用 SDK がない PC かどうかは未確認。続行後に P01〜P05 を通して確認（作者） |
+| B01 | — | — | 測定は範囲外 | NOT TESTED | 続行の判断後に実施（Claude、作者） |
+| B02 | — | — | 測定は範囲外 | NOT TESTED | 続行の判断後に実施（Claude、作者） |
+| B03 | — | — | 測定は範囲外 | NOT TESTED | 続行の判断後に実施（Claude、作者） |
+| B04 | — | — | 測定は範囲外 | NOT TESTED | 続行の判断後に実施（Claude、作者） |
+| B05 | — | — | 測定は範囲外 | NOT TESTED | 続行の判断後に実施（Claude、作者） |
+| M01 | — | — | 保守性の試験は範囲外 | NOT TESTED | 続行の判断後に実施（Claude、作者） |
+| M02 | — | — | 保守性の試験は範囲外 | NOT TESTED | 続行の判断後に実施（Claude、作者） |
+| M03 | — | — | 保守性の試験は範囲外 | NOT TESTED | 続行の判断後に実施（Claude、作者） |
+| M04 | — | — | 保守性の試験は範囲外 | NOT TESTED | 続行の判断後に実施（Claude、作者） |
 
 ### 性能の集計
 
