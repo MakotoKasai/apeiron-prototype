@@ -1,4 +1,5 @@
 import io
+import re
 import sys
 import tempfile
 import unittest
@@ -142,7 +143,7 @@ class PlanTest(unittest.TestCase):
                              ("1", "0", "met"))
 
     def test_initial_measurement_needs_one_run(self):
-        photo = {**make_sample.BASE, "phase": "initial"}
+        photo = {**make_sample.BASE, "phase": "initial", "os_cache": "after_reboot"}
         rows = self.rows((1,), 149, **photo)
         row = self.pooled(rows, photos=150)
         self.assertEqual((row["planned_runs"], row["missing"], row["target"]),
@@ -152,7 +153,7 @@ class PlanTest(unittest.TestCase):
                 self.pooled(rows, photos=photos)
 
     def test_different_condition_does_not_fill_a_run(self):
-        rows = self.rows((1, 3)) + self.rows((2,), os_cache="unknown")
+        rows = self.rows((1, 3)) + self.rows((2,), display_scale="125")
         found = summarize.summarize(rows, REAL_PLAN, pool_runs=True)
         self.assertEqual({r["target"] for r in found}, {"incomplete"})
 
@@ -213,6 +214,165 @@ class PlanTest(unittest.TestCase):
                 summarize.read_plan(bad)
 
 
+class RealPlanTest(unittest.TestCase):
+    """標準の測定計画で、正しい条件を通し、違う条件を理由付きで拒否する。"""
+
+    TYPING = make_sample.BASE | make_sample.TYPING
+    SEARCH = make_sample.BASE | {"scenario": "B05", "metric": "result_drawn",
+                                 "input_mode": "none", "repeat_ms": "none"}
+    FOUR = [{"input_kind": k, "image_loading": i} for k, i in summarize.TYPING_CONDITIONS]
+
+    def log(self, cases) -> str:
+        with mock.patch.object(make_sample, "CASES", cases):
+            return make_sample.build_log()
+
+    def summary(self, cases, pool=True):
+        return summarize.summarize(summarize.read_log(self.log(cases)), REAL_PLAN, 150, pool)
+
+    def typing(self, values=None, runs=(1, 2, 3), skip=None, **changes):
+        """4 条件 × 3 回の架空の記録。values は「条件の番号 → 1 回分の値」。"""
+        return [({**self.TYPING, **c, **changes, "run": str(run)}, 20,
+                 (values or {}).get(i, [100] * 20))
+                for i, c in enumerate(self.FOUR) if i != skip for run in runs]
+
+    def overall(self, cases):
+        return summarize.typing_overall(self.summary(cases), "avalonia", "synthetic")
+
+    def test_accepts_planned_conditions(self):
+        photo = make_sample.BASE
+        cases = self.typing() + [({**self.SEARCH, "metric": m}, 20, [5] * 20)
+                                 for m in summarize.METRICS["B05"]]
+        initial = {"phase": "initial", "os_cache": "after_reboot"}
+        for changes in ({}, {"drive": "hdd"}, initial, {**initial, "drive": "hdd"},
+                        {"prefetch": "0"},
+                        {"input_mode": "hold", "repeat_ms": "33", "initial_delay_ms": "250"}):
+            cases.append(({**photo, **changes}, 149, [50] * 149))
+        cases.append(({**photo, **make_sample.VIDEO}, 20, [12] * 20))
+        cases.append(({**photo, **make_sample.VIDEO, **make_sample.MECHANIC}, 20, [12] * 20))
+        startup = {"scenario": "B01", "metric": "init_done", "input_mode": "none",
+                   "repeat_ms": "none"}
+        cases.append(({**photo, **startup}, 1, [900]))
+        cases.append(({**photo, **startup, **initial}, 1, [900]))
+        self.assertEqual(len(self.summary(cases, pool=False)), len(cases))
+
+    def test_rejects_other_conditions_with_reason(self):
+        for base, count in ((self.TYPING | self.FOUR[0], 20), (self.SEARCH, 20)):
+            wrong = [{"drive": "hdd"}, {"phase": "initial", "os_cache": "after_reboot"}]
+            if base["scenario"] == "B04":
+                wrong += [{"prefetch": "0"}, {"cache_limit": "4"}]
+            for changes in wrong:
+                with self.subTest(scenario=base["scenario"], changes=changes):
+                    column = next(iter(changes))
+                    with self.assertRaisesRegex(
+                            summarize.LogError, f"{column} は {changes[column]}（計画は "):
+                        self.summary([({**base, **changes}, count, [5] * count)])
+        for base in (self.TYPING | self.FOUR[0], self.SEARCH, make_sample.BASE,
+                     make_sample.BASE | make_sample.VIDEO):
+            for state in ("unknown", "after_reboot"):
+                with self.assertRaisesRegex(summarize.LogError, "2 行目: 再表示.*warm だけ"):
+                    self.summary([({**base, "os_cache": state}, 20, [5] * 20)])
+        initial = make_sample.BASE | {"phase": "initial", "os_cache": "warm"}
+        with self.assertRaisesRegex(summarize.LogError, "os_cache は warm（計画は after_reboot）"):
+            self.summary([(initial, 149, [5] * 149)])
+
+    def test_rejected_log_leaves_no_output(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source, out = Path(folder) / "log.csv", Path(folder) / "out.csv"
+            for changes in ({"drive": "hdd"}, {"os_cache": "unknown"}):
+                source.write_text(self.log(self.typing(**changes)), encoding="utf-8")
+                code, text = run(summarize, source, "--pool-runs", "--out", out)
+                self.assertEqual((code, out.exists()), (2, False))
+                self.assertNotIn("機械判定", text)
+
+    def test_typing_needs_all_four_conditions(self):
+        self.assertEqual(self.overall(self.typing()), ("met", []))
+        for number in range(4):
+            slow = self.overall(self.typing({number: [100] * 18 + [101] * 2}))
+            self.assertEqual((slow[0], len(slow[1])), ("not_met", 1))
+            absent = self.overall(self.typing(skip=number))
+            self.assertEqual((absent[0], len(absent[1])), ("incomplete", 1))
+            self.assertIn("記録なし", absent[1][0])
+        self.assertEqual(self.overall(self.typing(runs=(1, 3)))[0], "incomplete")
+        undrawn = self.typing({2: [50] * 19 + ["undrawn"]})
+        self.assertEqual(self.overall(undrawn)[0], "incomplete")
+
+    def test_one_slow_condition_is_not_hidden_by_pooling(self):
+        # 4 条件を混ぜれば 240 件中 6 件の超過で目標内になるが、条件別では超過する
+        cases = self.typing({0: [50] * 18 + [101] * 2, 1: [50] * 20, 2: [50] * 20, 3: [50] * 20})
+        everything = [v for _, _, values in cases for v in map(Decimal, values)]
+        self.assertLessEqual(summarize.percentile95(everything), 100)
+        rows = self.summary(cases)
+        self.assertEqual(sorted(r["target"] for r in rows), ["met"] * 3 + ["not_met"])
+        self.assertEqual(self.overall(cases)[0], "not_met")
+
+    def test_typing_conditions_must_share_build(self):
+        other = [({**c, "commit": "1111111"} if c["input_kind"] == "committed" else c, n, v)
+                 for c, n, v in self.typing()]
+        result, reasons = self.overall(other)
+        self.assertEqual(result, "incomplete")
+        self.assertIn("commit", reasons[0])
+        # 1 条件の中で混ざった場合は、回が足りない 2 行に分かれる
+        mixed = self.typing()
+        mixed[0] = ({**mixed[0][0], "commit": "1111111"}, *mixed[0][1:])
+        self.assertEqual(self.overall(mixed)[0], "incomplete")
+
+    def test_overall_is_printed_apart_from_csv(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source, out = Path(folder) / "log.csv", Path(folder) / "out.csv"
+            source.write_text(self.log(self.typing()), encoding="utf-8")
+            code, text = run(summarize, source, "--pool-runs", "--out", out)
+            self.assertEqual(code, 0)
+            self.assertIn("avalonia synthetic met。最終判定は測定票で行う", text)
+            self.assertNotIn("機械判定", out.read_text(encoding="utf-8"))
+
+
+class RemeasureTest(unittest.TestCase):
+    """測定票の記入例が、機械判定と再測定の決まりの両方に合うことを確かめる。"""
+
+    SHEET = Path(__file__).resolve().parents[2] / "docs/measurement-sheet.md"
+    WORDS = {"met": "達成", "not_met": "未達成", "incomplete": "未達成"}
+
+    def machine(self, run2) -> str:
+        """run 2 だけを差し替えた B04 の 1 条件の機械判定。None は記録なし。"""
+        case = make_sample.BASE | make_sample.TYPING | RealPlanTest.FOUR[0]
+        runs = {1: [90] * 20, 2: run2, 3: [90] * 20}
+        cases = [({**case, "run": str(n)}, 20, v) for n, v in runs.items() if v is not None]
+        with mock.patch.object(make_sample, "CASES", cases):
+            rows = summarize.read_log(make_sample.build_log())
+        return summarize.summarize(rows, REAL_PLAN, pool_runs=True)[0]["target"]
+
+    def test_examples_in_sheet(self):
+        gap, undrawn = [90] * 19, [90] * 19 + ["undrawn"]
+        good, slow = [90] * 20, [90] * 16 + [150] * 4
+        # 例: （元の run 2, 集計に入れる run 2, 最終判定）
+        examples = {
+            "例 1": (None, good, "達成"),
+            "例 2": (gap, good, "達成"),
+            "例 3": (undrawn, undrawn, "未達成"),
+            "例 4": (gap[:-1] + ["undrawn"], good, "未達成"),
+            "例 5": (slow, slow, "未達成"),
+            "例 6": (slow, good, "達成"),
+            "例 7": (undrawn, good, "達成"),
+            "例 8": (undrawn, undrawn, "未達成"),
+        }
+        rows = {}
+        for line in self.SHEET.read_text(encoding="utf-8").splitlines():
+            cells = [c.strip() for c in line.strip("|").split("|")]
+            if re.fullmatch(r"例 \d", cells[0]):
+                rows[cells[0]] = cells
+        self.assertEqual(list(rows), list(examples))
+        for name, (before, adopted, final) in examples.items():
+            with self.subTest(example=name):
+                _, _, _, before_text, decision, adopted_text, final_text = rows[name]
+                self.assertEqual(before_text, f"`{self.machine(before)}`")
+                self.assertEqual(adopted_text, f"`{self.machine(adopted)}`")
+                self.assertEqual("再測定を採用" in decision, adopted is good)
+                self.assertEqual(final_text, final)
+        # 例 4 だけは、集計が met でも元の未描画を理由に未達成とする
+        differs = [n for n, (_, a, f) in examples.items() if self.WORDS[self.machine(a)] != f]
+        self.assertEqual(differs, ["例 4"])
+
+
 class InvalidLogTest(unittest.TestCase):
     def test_rejects(self):
         for changes in (
@@ -221,7 +381,7 @@ class InvalidLogTest(unittest.TestCase):
             {"started_ms": ""}, {"ended_ms": "1"}, {"ended_ms": "NaN"}, {"ended_ms": "-1"},
             {"status": "undrawn"}, {"frames": "3"}, {"trial": "21"}, {"trial": "0"},
             {"input_mode": "hold"}, {"input_mode": "hold", "repeat_ms": "33"},
-            {"method": "video"},
+            {"method": "video"}, {"os_cache": "unknown"}, {"os_cache": "after_reboot"},
             {"method": "video", "started_ms": "", "ended_ms": "", "frames": "3", "fps": "0"},
         ):
             with self.subTest(changes=changes), self.assertRaisesRegex(

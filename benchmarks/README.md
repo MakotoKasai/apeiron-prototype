@@ -26,6 +26,8 @@ py benchmarks/compare_extracts.py local/avalonia-extract.csv local/tauri-extract
 
 [plan.csv](plan.csv) に、条件ごとに何回測るか（`runs`）と、1 回あたりの試行数（`trials`）を書いてあります。[実機測定票](../docs/measurement-sheet.md)と同じ内容です。集計では、計測ログを必ずこの計画と照らします。
 
+- 再表示の `os_cache` が `warm` でない記録は、行番号を示して止まります。自動で `warm` に直すことはしません。
+- B04 は SSD・再表示・先読み 2・上限 5、B05 は SSD・再表示に固定しています。違う値があれば、列の名前と計画の値を示して止まります。
 - 計画にない条件、計画を超える `run`、計画と違う `planned_trials` があれば、集計せずに止まります。条件の書き間違いを見つけるためです。
 - `--pool-runs` でまとめるとき、計画にあって記録のない `run` は、その回の全試行を `missing` に数えます。例えば 20 入力 × 3 回のうち run 2 がなければ、`missing` は 20、`missing_runs` は `2`、`target` は `incomplete` です。
 - 初回測定や録画のように 1 回だけの条件では、1 回で足ります。`--pool-runs` を付けない集計では、`run` ごとにその回だけで判定します。
@@ -46,9 +48,9 @@ py benchmarks/compare_extracts.py local/avalonia-extract.csv local/tauri-extract
 | `os` | 例 `Windows 11 25H2` |
 | `display_scale` | 表示倍率（%）。例 `125` |
 | `view_px` | 画像を表示する領域の大きさ。例 `1280x856`。画像を使わなければ `none` |
-| `drive` | RAW の置き場所 `ssd` / `hdd`。使わなければ `none` |
+| `drive` | RAW の置き場所 `ssd` / `hdd`。B05 では試験領域と検索用データベースの置き場所 |
 | `phase` | `initial`（初回）/ `redisplay`（再表示） |
-| `os_cache` | `after_reboot`（PC を再起動した直後）/ `warm`（直前に同じ写真を読んだ）/ `unknown`。再起動直後も空とは限らない |
+| `os_cache` | `after_reboot`（PC を再起動した直後）/ `warm`（写真を一巡表示し、アプリを起動し直した）/ `unknown`。**再表示では `warm` だけを受け付ける。** 再起動直後も空とは限らない |
 | `run` | 同じ条件での何回目か。1 から |
 | `scenario`・`metric` | 下の「計測イベント」 |
 | `method` | `internal`（アプリ内の時計）/ `video`（録画） |
@@ -76,7 +78,7 @@ py benchmarks/compare_extracts.py local/avalonia-extract.csv local/tauri-extract
 | B02 | フォルダ選択の確定 | `first_photo` 最初の写真の表示、`operable` 一覧を操作できる、`all_loaded` 読み込み完了 |
 | B03 | キー入力の受領 | `photo_drawn` 該当する画像の描画 |
 | B04 | 入力イベントの受領 | `text_drawn` 対応する文字の描画 |
-| B05 | 検索の実行 | `query_done` 問い合わせの完了、`result_drawn` 先頭の結果か 0 件の表示 |
+| B05 | 検索の実行 | `query_done` 問い合わせの完了、`result_drawn` 先頭の結果か 0 件の表示。試行 1〜5 は「光」、6〜10 は「構図」、11〜15 は「食後の」、16〜20 は「海岸」 |
 
 次の写真へ移ったために描画されなかった回は `undrawn` です。入力し直した別の試行の描画で埋めません。
 
@@ -97,6 +99,10 @@ py benchmarks/compare_extracts.py local/avalonia-extract.csv local/tauri-extract
 | `not_met` | 目標を超えた |
 | `incomplete` | 有効な値は目標内だが、未描画・失敗・不足がある。達成とは扱わない |
 | `not_measurable` | 有効な値がない |
+
+**B04 の総合判定**　`--pool-runs` を付けると、4 条件を通した機械判定も画面に出します。4 条件すべてが `met` で、コミット・ビルド・OS・表示の条件がそろっているときだけ `met` です。条件の記録がなければ `incomplete` になります。CSV には条件ごとの行だけを書きます。
+
+**機械判定は、渡されたログだけを見た結果です。** 差し替える前の未描画や外乱は分かりません。最終判定は、[実機測定票](../docs/measurement-sheet.md)の 10 章で元のログを確かめてから書きます。同じ回の元のログと再測定のログを両方渡すと、重複として止まります。
 
 ## 抽出結果の一覧
 

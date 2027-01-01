@@ -31,8 +31,8 @@ OUTPUT_COLUMNS = SPEC_COLUMNS + (
 
 # 測定計画（plan.csv）の列。runs と trials 以外は、計測ログの条件と照合する。
 PLAN_KEYS = (
-    "candidate", "scenario", "method", "drive", "phase", "prefetch", "cache_limit",
-    "input_mode", "repeat_ms", "input_kind", "image_loading")
+    "candidate", "scenario", "method", "drive", "phase", "os_cache", "prefetch",
+    "cache_limit", "input_mode", "repeat_ms", "input_kind", "image_loading")
 PLAN_COLUMNS = PLAN_KEYS + ("runs", "trials")
 DEFAULT_PLAN = Path(__file__).parent / "plan.csv"
 PHOTO_TRIALS = "photos-1"  # 写真を先頭から最後まで送る回数
@@ -122,6 +122,9 @@ def _check(row: dict[str, str]) -> None:
                        f"{' / '.join(METRICS[row['scenario']])} のどれかにしてください")
     if (row["scenario"] == "B04") == (row["input_kind"] == "none"):
         raise LogError("input_kind は B04 だけで composing か committed を指定してください")
+    if row["phase"] == "redisplay" and row["os_cache"] != "warm":
+        raise LogError("再表示（redisplay）の os_cache は warm だけを受け付けます。"
+                       "warm に書き換えず、準備からその回を測り直してください")
     if row["candidate"] != "photo-mechanic" and row["commit"] == "none":
         raise LogError("候補の計測には commit が必要です")
     if row["input_mode"] in ("auto", "hold") and row["repeat_ms"] == "none":
@@ -183,12 +186,16 @@ def read_plan(text: str) -> list[dict[str, str]]:
     return plan
 
 
+def _differences(row: dict, item: dict[str, str]) -> list[str]:
+    """計測ログの 1 行と計画で違う列。* は指定なし、app は 2 つの候補を表す。"""
+    return [
+        c for c in PLAN_KEYS
+        if item[c] not in ("*", row[c])
+        and not (c == "candidate" and item[c] == "app" and row[c] != "photo-mechanic")]
+
+
 def _in_plan(row: dict, item: dict[str, str]) -> bool:
-    """計測ログの 1 行が計画の条件に当たるか。* は指定なし、app は 2 つの候補を表す。"""
-    return all(
-        item[c] == "*" or item[c] == row[c]
-        or (c == "candidate" and item[c] == "app" and row[c] != "photo-mechanic")
-        for c in PLAN_KEYS)
+    return not _differences(row, item)
 
 
 def _planned(row: dict, plan: list[dict[str, str]], photos: int | None) -> tuple[int, int]:
@@ -196,8 +203,14 @@ def _planned(row: dict, plan: list[dict[str, str]], photos: int | None) -> tuple
     found = [item for item in plan if _in_plan(row, item)]
     condition = " ".join(f"{c}={row[c]}" for c in PLAN_KEYS)
     if len(found) != 1:
-        problem = "ありません" if not found else "複数あります"
-        raise LogError(f"測定計画に当てはまる条件が{problem}: {condition}")
+        if found:
+            raise LogError(f"測定計画に当てはまる条件が複数あります: {condition}")
+        # 違う列がいちばん少ない計画と比べ、どこが違うかを示す
+        near = min((item for item in plan if item["scenario"] == row["scenario"]),
+                   key=lambda item: len(_differences(row, item)), default=None)
+        reason = "この測定は計画にありません" if near is None else "、".join(
+            f"{c} は {row[c]}（計画は {near[c]}）" for c in _differences(row, near))
+        raise LogError(f"測定計画と条件が違います: {reason}。記録の条件: {condition}")
     runs, trials = int(found[0]["runs"]), found[0]["trials"]
     if trials == PHOTO_TRIALS:
         if photos is None:
@@ -298,6 +311,40 @@ def summarize(rows: list[dict], plan: list[dict[str, str]], photos: int | None =
     return output
 
 
+TYPING_CONDITIONS = tuple(
+    (kind, loading) for kind in ("composing", "committed") for loading in ("no", "yes"))
+# 4 条件をまとめて判定するとき、そろっていなければならない列
+TYPING_SHARED = ("commit", "build", "os", "display_scale", "view_px")
+
+
+def typing_overall(summary: list[dict[str, str]], candidate: str,
+                   data_origin: str) -> tuple[str, list[str]]:
+    """まとめた集計から、B04 の 4 条件を通した判定と理由を返す。
+
+    投入されたログだけの判定で、差し替える前の記録は分からない。最終判定は測定票で行う。
+    """
+    rows = [r for r in summary if r["scenario"] == "B04" and r["candidate"] == candidate
+            and r["data_origin"] == data_origin]
+    exceeded, gaps = [], []
+    for kind, loading in TYPING_CONDITIONS:
+        name = f"{kind}／画像読み込み {loading}"
+        found = [r for r in rows if (r["input_kind"], r["image_loading"]) == (kind, loading)]
+        if not found:
+            gaps.append(f"{name}: 記録なし")
+        elif len(found) > 1:
+            gaps.append(f"{name}: 条件の違う記録が混ざっている")
+        for row in found:
+            if row["target"] == "not_met":
+                exceeded.append(f"{name}: 95 パーセンタイル {row['p95_ms']} ms")
+            elif row["target"] != "met":
+                gaps.append(f"{name}: {row['target']}")
+    mixed = [c for c in TYPING_SHARED if len({r[c] for r in rows}) > 1]
+    if mixed:
+        gaps.append("4 条件でそろっていない列: " + "・".join(mixed))
+    result = "not_met" if exceeded else "incomplete" if gaps else "met"
+    return result, exceeded + gaps
+
+
 def to_csv(rows: list[dict[str, str]]) -> str:
     buffer = io.StringIO()
     writer = csv.DictWriter(buffer, OUTPUT_COLUMNS, lineterminator="\n")
@@ -357,6 +404,13 @@ def main(argv: list[str] | None = None) -> int:
                       f"{row['candidate']} {row['metric']} {row['drive']} {row['phase']} "
                       f"input_kind={row['input_kind']} image_loading={row['image_loading']}",
                       file=sys.stderr)
+        if args.pool_runs:
+            for candidate, origin in sorted({(r["candidate"], r["data_origin"]) for r in merged}):
+                if candidate != "photo-mechanic":
+                    result, reasons = typing_overall(summary, candidate, origin)
+                    detail = f"（{'、'.join(reasons)}）" if reasons else ""
+                    print(f"B04 の 4 条件を通した機械判定: {candidate} {origin} {result}{detail}。"
+                          "最終判定は測定票で行う", file=sys.stderr)
         for condition in unrecorded(merged, plan):
             print(f"注意: 計画にあって記録がありません: {condition}", file=sys.stderr)
         return 0
