@@ -288,11 +288,21 @@ public class SaveTests(ITestOutputHelper output)
     private static void AssertNotRecovered(TestArea area, RecordFile file)
     {
         var before = area.Names(file.Folder).ToDictionary(n => n, n => area.Text($"{file.Folder}/{n}"));
-        var warnings = area.Open().Scan().Warnings;
-        Assert.False(File.Exists(area.PathOf(file.RelativePath)));
-        Assert.DoesNotContain(warnings, w => w.Contains("元に戻しました"));
-        Assert.Contains(warnings, w => w.Contains("自動では戻していません") && w.Contains(file.RelativePath));
-        Assert.Equal(before, area.Names(file.Folder).ToDictionary(n => n, n => area.Text($"{file.Folder}/{n}")));
+        for (var restart = 0; restart < 3; restart++) // 再起動を繰り返しても同じ
+        {
+            var workspace = area.Open();
+            var contents = workspace.Scan();
+            Assert.False(File.Exists(area.PathOf(file.RelativePath)));
+            Assert.DoesNotContain(contents.Warnings, w => w.Contains("元に戻しました"));
+            Assert.Contains(contents.Warnings, w => w.Contains("自動では戻していません") && w.Contains(file.RelativePath));
+            Assert.Equal(3, contents.Memos.Count + contents.Notes.Count); // 消えた 1 件だけが減る
+            var index = new RecordIndex(workspace);
+            index.Rebuild(contents);
+            Assert.Equal(file.Kind == RecordKind.Memo ? 0 : 1, index.MemosOf("b0000000-0000-4000-8000-00000000000b").Count);
+            Assert.Equal(before, area.Names(file.Folder).ToDictionary(n => n, n => area.Text($"{file.Folder}/{n}")));
+        }
+        var (code, text) = area.Run("clean", "--yes");
+        Assert.True(code == 2, text); // 共通の片付けも消さずに止まる
     }
 
     [Theory, MemberData(nameof(Records))]
@@ -342,6 +352,31 @@ public class SaveTests(ITestOutputHelper output)
             var kept = InterruptReplace(area, file, "新版\n");
             change(area.PathOf($"{file.Folder}/{kept}"), area.PathOf(file.RelativePath + ".tmp"));
             AssertNotRecovered(area, file);
+        }
+    }
+
+    [Theory, MemberData(nameof(Records))]
+    public void 退避の候補が複数あれば_確かめられた旧版だけを戻し_なければ戻さない(RecordKind kind, string name)
+    {
+        var file = new RecordFile(kind, name);
+        foreach (var hasValid in new[] { true, false })
+        {
+            using var area = new TestArea();
+            var old = area.Bytes(file.RelativePath);
+            var partial = new[] { 1, 2 }.Select(n => $"{Stem(file)}.conflict-{n}.md.tmp").ToList();
+            foreach (var path in partial) File.WriteAllText(area.PathOf(path), "書きかけ");
+            var kept = area.PathOf($"{file.Folder}/{InterruptReplace(area, file, "新版\n")}");
+            if (!hasValid)
+            {
+                File.WriteAllBytes(kept, old[..^3]); // 旧版も途中までしかない
+                AssertNotRecovered(area, file);
+                continue;
+            }
+            Assert.Contains(area.Open().Scan().Warnings, w => w.Contains("元に戻しました"));
+            Assert.Equal(old, area.Bytes(file.RelativePath));
+            area.Open();
+            Assert.Equal(old, area.Bytes(file.RelativePath));
+            Assert.All(partial, path => Assert.Equal("書きかけ", area.Text(path)));
         }
     }
 
