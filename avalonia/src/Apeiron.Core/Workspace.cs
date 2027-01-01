@@ -38,13 +38,18 @@ public sealed class Workspace
     private readonly List<string> _openWarnings = [];
 
     public string Root { get; }
-    public string PhotoFolder { get; }
+
+    /// <summary>開いている写真のフォルダ。読むだけで、ここには何も書かない。</summary>
+    public string PhotoFolder { get; private set; }
     public PreviewImages Previews { get; }
+
+    /// <summary>試験領域の中の、代用画像（.jpg）のフォルダ。ほかのフォルダでは RAW だけを扱う。</summary>
+    private string SamplePhotos { get; }
 
     private Workspace(string root)
     {
         Root = root;
-        PhotoFolder = IOPath.GetFullPath(IOPath.Combine(root, "..", "photos"));
+        PhotoFolder = SamplePhotos = IOPath.GetFullPath(IOPath.Combine(root, "..", "photos"));
         Previews = new PreviewImages(root);
     }
 
@@ -54,9 +59,7 @@ public sealed class Workspace
     /// </summary>
     public static Workspace Open(string folder)
     {
-        if (folder.StartsWith(@"\\", StringComparison.Ordinal)
-            || folder.StartsWith("//", StringComparison.Ordinal))
-            throw new RecordException("共有フォルダは開けません。この PC の中の場所を指定してください");
+        RefuseShared(folder);
         var root = IOPath.TrimEndingDirectorySeparator(IOPath.GetFullPath(folder));
         var candidate = IOPath.GetDirectoryName(root);
         var area = IOPath.GetDirectoryName(candidate);
@@ -69,8 +72,45 @@ public sealed class Workspace
             throw new RecordException("試験領域の中にリンクがあるため、開けません");
         var workspace = new Workspace(root);
         workspace.RecoverInterrupted();
+        workspace.OpenRecordedPhotos();
         return workspace;
     }
+
+    private static void RefuseShared(string folder)
+    {
+        if (folder.StartsWith(@"\\", StringComparison.Ordinal)
+            || folder.StartsWith("//", StringComparison.Ordinal))
+            throw new RecordException("共有フォルダは開けません。この PC の中の場所を指定してください");
+    }
+
+    /// <summary>撮影フォルダを開く。代用画像のフォルダ以外では、直下の RAW（.arw）だけを扱う。</summary>
+    public void OpenPhotos(string folder)
+    {
+        RefuseShared(folder);
+        var path = FullPath(folder);
+        if (path == Root || path.StartsWith(Root + IOPath.DirectorySeparatorChar, PathComparison))
+            throw new RecordException("作業フォルダの中は、写真のフォルダとして開けません");
+        if (!Directory.Exists(path)) throw new RecordException("写真のフォルダが見つかりません");
+        PhotoFolder = path;
+    }
+
+    /// <summary>写真の情報がどれも同じフォルダを指していれば、そこを最初に開く。</summary>
+    private void OpenRecordedPhotos()
+    {
+        var folders = ReadPhotoSources([]).Select(s => s.Folder)
+            .Distinct(StringComparer.FromComparison(PathComparison)).ToList();
+        if (folders.Count != 1 || string.Equals(folders[0], SamplePhotos, PathComparison)) return;
+        try { OpenPhotos(folders[0]); }
+        catch (RecordException error) { _openWarnings.Add($"記録にある写真のフォルダを開けません。{error.Message}"); }
+    }
+
+    private static StringComparison PathComparison => OperatingSystem.IsWindows()
+        ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
+    private string FullPath(string folder) =>
+        IOPath.TrimEndingDirectorySeparator(IOPath.GetFullPath(folder, Root));
+
+    public static bool IsRaw(string fileName) => fileName.EndsWith(".arw", StringComparison.OrdinalIgnoreCase);
 
     private void RecoverInterrupted()
     {
@@ -178,26 +218,38 @@ public sealed class Workspace
 
     private List<Photo> ScanPhotos(List<string> warnings)
     {
-        var ids = ReadPhotoIds(warnings);
-        var names = NamesIn(PhotoFolder, warnings, "写真のフォルダ")
-            .Where(n => n.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase)).ToList();
-        names.Sort(ComparePhotoNames);
-        return names.Select(name =>
+        var ids = new Dictionary<(string, long), string>();
+        foreach (var source in ReadPhotoSources(warnings))
+            if (string.Equals(source.Folder, PhotoFolder, PathComparison))
+                ids[(source.Name, source.Size)] = source.Id;
+
+        var sample = string.Equals(PhotoFolder, SamplePhotos, PathComparison);
+        var photos = new List<Photo>();
+        try
         {
-            var path = IOPath.Combine(PhotoFolder, name);
-            ids.TryGetValue((name, new FileInfo(path).Length), out var id);
-            return new Photo(name, path, id);
-        }).ToList();
+            foreach (var file in new DirectoryInfo(PhotoFolder).EnumerateFiles())
+                if (sample ? file.Name.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase) : IsRaw(file.Name))
+                    photos.Add(new Photo(file.Name, file.FullName, ids.GetValueOrDefault((file.Name, file.Length))));
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            warnings.Add("写真のフォルダを読み取れません");
+            return [];
+        }
+        photos.Sort((a, b) => ComparePhotoNames(a.FileName, b.FileName));
+        return photos;
     }
 
+    private sealed record PhotoSource(string Id, string Folder, string Name, long Size);
+
     /// <summary>写真の管理情報。フォルダ・名前・大きさがすべて合う写真だけに対応付ける。</summary>
-    private Dictionary<(string Name, long Size), string> ReadPhotoIds(List<string> warnings)
+    private List<PhotoSource> ReadPhotoSources(List<string> warnings)
     {
-        var ids = new Dictionary<(string, long), string>();
+        var sources = new List<PhotoSource>();
         if (PathGuard.HasLink(Root, "photos"))
         {
             warnings.Add("photos/ がリンクのため、読みません");
-            return ids;
+            return sources;
         }
         var folder = IOPath.Combine(Root, "photos");
         foreach (var name in NamesIn(folder, warnings, "photos").Order(StringComparer.Ordinal))
@@ -207,20 +259,19 @@ public sealed class Workspace
             {
                 using var json = JsonDocument.Parse(File.ReadAllBytes(IOPath.Combine(folder, name)));
                 var source = json.RootElement.GetProperty("source");
-                // 試作の最小構成で扱うのは、試験領域の photos/ だけ
-                if (source.GetProperty("folder").GetString() != "../photos")
-                    throw new RecordException("対象外の写真フォルダ");
-                ids[(source.GetProperty("file_name").GetString()!,
-                    source.GetProperty("size").GetInt64())] = json.RootElement.GetProperty("id").GetString()!;
+                var location = source.GetProperty("folder").GetString()!;
+                RefuseShared(location);
+                sources.Add(new PhotoSource(json.RootElement.GetProperty("id").GetString()!, FullPath(location),
+                    source.GetProperty("file_name").GetString()!, source.GetProperty("size").GetInt64()));
             }
             catch (Exception error) when (error is JsonException or KeyNotFoundException
-                or InvalidOperationException or FormatException or RecordException
+                or InvalidOperationException or FormatException or RecordException or ArgumentException
                 or IOException or UnauthorizedAccessException)
             {
                 warnings.Add($"読めない写真の情報：photos/{name}");
             }
         }
-        return ids;
+        return sources;
     }
 
     /// <summary>両候補共通の並び順（shared/schema.md の 3 章）。</summary>

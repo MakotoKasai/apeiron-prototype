@@ -168,7 +168,7 @@ internal static class NotePreview
             {
                 try
                 {
-                    var (bitmap, degrees) = PhotoLoader.Decode(data);
+                    var (bitmap, degrees) = PhotoLoader.Decode(new PhotoJpeg(data, null));
                     target.Children.Add(new LayoutTransformControl
                     {
                         LayoutTransform = new RotateTransform(degrees), MaxHeight = 420,

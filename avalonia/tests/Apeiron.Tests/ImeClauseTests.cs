@@ -36,6 +36,7 @@ public class ImeClauseTests
         using var area = new TestArea();
         var window = new MainWindow { Width = 820, Height = 600 };
         window.OpenWorkspace(area.WorkspaceFolder);
+        _ = window.ShowScreenAsync(photos: false);
         window.Show();
         window.SetRenderScaling(scale);
         var list = window.FindControl<ListBox>("Entries")!;

@@ -143,7 +143,8 @@ public static class SafeFile
     private static void PutBack(string kept, string path, byte[] updated)
     {
         // ここも名前の付け替えだけで行う。相手が書き込み中でも、そのファイルごと元の場所へ戻せる。
-        // 途中で止まったときの状態は置き換えの途中と同じになり、次に開くときに戻る。
+        // 途中で止まったときは、次に開くときに、同じ保存の完全な旧版と確かめられた場合だけ戻す。
+        // 確かめられなければ、残ったファイルに触れずに知らせる。
         var ours = path + ".tmp";
         if (!IsSame(path, updated) || !TryMove(path, ours))
         {

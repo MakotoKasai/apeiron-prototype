@@ -21,8 +21,14 @@ public sealed class TestArea : IDisposable
     public string Root { get; } = Directory.CreateTempSubdirectory("apeiron-test-").FullName;
     public string WorkspaceFolder => Path.Combine(Root, "avalonia", "workspace");
 
-    public TestArea()
+    /// <param name="rawFolder">共通の prepare に渡す RAW のフォルダ。なければ代用画像で作る。</param>
+    public TestArea(string? rawFolder = null)
     {
+        if (rawFolder is not null)
+        {
+            Tool(Root, "prepare", "--candidate", "avalonia", "--photos", rawFolder);
+            return;
+        }
         foreach (var file in Directory.EnumerateFiles(Prepared.Value, "*", SearchOption.AllDirectories))
         {
             var target = Path.Combine(Root, Path.GetRelativePath(Prepared.Value, file));

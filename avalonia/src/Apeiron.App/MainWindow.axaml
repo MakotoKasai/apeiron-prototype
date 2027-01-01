@@ -4,9 +4,19 @@
         Width="1180" Height="760" MinWidth="820" MinHeight="520"
         FontFamily="Yu Gothic UI, Meiryo, Noto Sans CJK JP, IPAGothic, $Default">
   <DockPanel>
+    <Border DockPanel.Dock="Top" BorderBrush="#CCCCCC" BorderThickness="0,0,0,1" Padding="12,8">
+      <Grid ColumnDefinitions="Auto,Auto,*,Auto">
+        <Button x:Name="PhotosButton" Content="写真" />
+        <Button x:Name="RecordsButton" Grid.Column="1" Content="撮影メモ・ノート" Margin="6,0,0,0" />
+        <Button x:Name="OpenPhotosButton" Grid.Column="3" Content="写真のフォルダを開く" />
+      </Grid>
+    </Border>
     <Border DockPanel.Dock="Bottom" BorderBrush="#CCCCCC" BorderThickness="0,1,0,0" Padding="12,8">
       <Grid ColumnDefinitions="Auto,*,Auto,Auto">
-        <TextBlock x:Name="DirtyState" VerticalAlignment="Center" FontWeight="Bold" Width="90" />
+        <StackPanel Orientation="Horizontal">
+          <TextBlock x:Name="PhotoPosition" VerticalAlignment="Center" Margin="0,0,16,0" />
+          <TextBlock x:Name="DirtyState" VerticalAlignment="Center" FontWeight="Bold" Width="90" />
+        </StackPanel>
         <TextBlock x:Name="Message" Grid.Column="1" VerticalAlignment="Center" TextWrapping="Wrap"
                    AutomationProperties.LiveSetting="Polite" />
         <TextBlock x:Name="ImeState" Grid.Column="2" VerticalAlignment="Center" FontSize="12"
@@ -22,44 +32,44 @@
         <SelectableTextBlock x:Name="Warnings" TextWrapping="Wrap" />
       </ScrollViewer>
     </Border>
-    <ListBox x:Name="Entries" DockPanel.Dock="Left" Width="250">
-      <ListBox.ItemTemplate>
-        <DataTemplate x:DataType="local:Entry">
-          <StackPanel Margin="0,2">
-            <TextBlock Text="{Binding Title}" FontWeight="Bold" />
-            <TextBlock Text="{Binding Detail}" FontSize="12" Foreground="#555555" />
-          </StackPanel>
-        </DataTemplate>
-      </ListBox.ItemTemplate>
-    </ListBox>
-    <Grid ColumnDefinitions="*,*" Margin="12">
-      <DockPanel Margin="0,0,12,0">
-        <TextBlock x:Name="EditorLabel" DockPanel.Dock="Top" FontWeight="Bold" Margin="0,0,0,6" />
-        <TextBox x:Name="Editor" AcceptsReturn="True" AcceptsTab="False" TextWrapping="Wrap"
-                 FontSize="16" VerticalContentAlignment="Top"
-                 AutomationProperties.Name="編集欄" />
+    <Panel>
+      <local:PhotoScreen x:Name="Photos" />
+      <DockPanel x:Name="Records">
+        <ListBox x:Name="Entries" DockPanel.Dock="Left" Width="250">
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="local:Entry">
+              <StackPanel Margin="0,2">
+                <TextBlock Text="{Binding Title}" FontWeight="Bold" />
+                <TextBlock Text="{Binding Detail}" FontSize="12" Foreground="#555555" />
+              </StackPanel>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+        <Grid ColumnDefinitions="*,*" Margin="12">
+          <DockPanel Margin="0,0,12,0">
+            <TextBlock x:Name="EditorLabel" DockPanel.Dock="Top" FontWeight="Bold" Margin="0,0,0,6" />
+            <TextBox x:Name="Editor" AcceptsReturn="True" AcceptsTab="False" TextWrapping="Wrap"
+                     FontSize="16" VerticalContentAlignment="Top"
+                     AutomationProperties.Name="編集欄" />
+          </DockPanel>
+          <!-- 写真を選んだとき -->
+          <DockPanel x:Name="PhotoPanel" Grid.Column="1" IsVisible="False">
+            <TextBlock DockPanel.Dock="Top" Text="写真（読み取り専用）" FontWeight="Bold" Margin="0,0,0,6" />
+            <StackPanel x:Name="OriginalPanel" DockPanel.Dock="Bottom" Margin="0,10,0,0">
+              <TextBlock Text="取り込み時の原文（変わりません）" FontWeight="Bold" />
+              <SelectableTextBlock x:Name="Original" TextWrapping="Wrap" />
+            </StackPanel>
+            <local:PhotoView x:Name="RecordPhoto" />
+          </DockPanel>
+          <!-- ノートを選んだとき -->
+          <DockPanel x:Name="PreviewPanel" Grid.Column="1" IsVisible="False">
+            <TextBlock DockPanel.Dock="Top" Text="プレビュー" FontWeight="Bold" Margin="0,0,0,6" />
+            <ScrollViewer>
+              <StackPanel x:Name="Preview" Spacing="8" Margin="0,0,14,0" />
+            </ScrollViewer>
+          </DockPanel>
+        </Grid>
       </DockPanel>
-      <!-- 写真を選んだとき -->
-      <DockPanel x:Name="PhotoPanel" Grid.Column="1" IsVisible="False">
-        <TextBlock DockPanel.Dock="Top" Text="写真（読み取り専用）" FontWeight="Bold" Margin="0,0,0,6" />
-        <StackPanel x:Name="OriginalPanel" DockPanel.Dock="Bottom" Margin="0,10,0,0">
-          <TextBlock Text="取り込み時の原文（変わりません）" FontWeight="Bold" />
-          <SelectableTextBlock x:Name="Original" TextWrapping="Wrap" />
-        </StackPanel>
-        <Panel>
-          <LayoutTransformControl x:Name="PhotoRotation">
-            <Image x:Name="PhotoImage" Stretch="Uniform" StretchDirection="DownOnly" />
-          </LayoutTransformControl>
-          <TextBlock x:Name="PhotoError" VerticalAlignment="Center" HorizontalAlignment="Center" />
-        </Panel>
-      </DockPanel>
-      <!-- ノートを選んだとき -->
-      <DockPanel x:Name="PreviewPanel" Grid.Column="1" IsVisible="False">
-        <TextBlock DockPanel.Dock="Top" Text="プレビュー" FontWeight="Bold" Margin="0,0,0,6" />
-        <ScrollViewer>
-          <StackPanel x:Name="Preview" Spacing="8" Margin="0,0,14,0" />
-        </ScrollViewer>
-      </DockPanel>
-    </Grid>
+    </Panel>
   </DockPanel>
 </Window>

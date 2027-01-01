@@ -2,7 +2,7 @@
 
 架空の写真に付いた撮影メモと、Markdown のノートを編集・保存する最小構成です。結果は[報告](../docs/reports/avalonia.md)、作者の実機確認は[手順](docs/author-check.md)にあります。
 
-できるのは、写真 A・B・C の表示、撮影メモの本文とノートの原文の編集、手動保存、ノートのプレビューまでです。RAW、検索、計測はまだありません。
+できるのは、RAW（α7R II の `.arw`）の一覧と拡大、撮影メモの本文とノートの原文の編集、手動保存、ノートのプレビューまでです。検索と計測はまだありません。
 
 ## 動かす
 
@@ -13,7 +13,9 @@ py shared/test-data/testdata.py prepare --candidate avalonia
 dotnet run --project avalonia/src/Apeiron.App -- --workspace work/avalonia/workspace
 ~~~
 
-開けるのは、`prepare` が作った試験領域の `avalonia/workspace` だけです。Tauri 用の領域や、ほかのフォルダは開きません。
+`prepare` に `--photos <RAW のフォルダ>` を付けると、そのフォルダを最初に開きます。起動した後に「写真のフォルダを開く」で選ぶこともできます。写真のフォルダは読むだけで、取り出した画像は作業フォルダの `.apeiron/cache/` に置きます。
+
+作業フォルダとして開けるのは、`prepare` が作った試験領域の `avalonia/workspace` だけです。Tauri 用の領域や、ほかのフォルダは開きません。
 
 ## 試験する
 
@@ -38,6 +40,9 @@ py avalonia/scripts/package.py
 | 場所 | 役割 |
 | --- | --- |
 | [MainWindow.axaml.cs](src/Apeiron.App/MainWindow.axaml.cs) | 画面。一覧の切り替え、保存ボタン、閉じる前の確認 |
+| [PhotoScreen.axaml.cs](src/Apeiron.App/PhotoScreen.axaml.cs)・[PhotoView.cs](src/Apeiron.App/PhotoView.cs) | 写真の画面。一覧、キー操作、回転して収める描画 |
+| [EnlargedPhotos.cs](src/Apeiron.App/EnlargedPhotos.cs)・[Thumbnails.cs](src/Apeiron.App/Thumbnails.cs) | 拡大と一覧の画像を、別のスレッドで読む順番と、持つ枚数 |
+| [ArwPreview.cs](src/Apeiron.Core/ArwPreview.cs)・[PhotoFiles.cs](src/Apeiron.Core/PhotoFiles.cs) | RAW からの埋め込み JPEG の取り出しと、その控え |
 | [EditSession.cs](src/Apeiron.Core/EditSession.cs) | 開いている 1 件の未保存の判定と保存 |
 | [SafeFile.cs](src/Apeiron.Core/SafeFile.cs)・[SaveLock.cs](src/Apeiron.Core/SaveLock.cs) | 一時ファイルからの置き換え、外部の変更の回収、競合ファイルの作成と、保存を 1 つずつに限る仕組み |
 | [RecordDocument.cs](src/Apeiron.Core/RecordDocument.cs)・[TextCodec.cs](src/Apeiron.Core/TextCodec.cs) | 編集しない部分と改行を、バイト単位で保つ |

@@ -4,7 +4,7 @@ namespace Apeiron.Core;
 
 /// <summary>
 /// 正本から作り直せる最小限の索引（.apeiron/database/index.sqlite3）。写真からメモを引くために使う。
-/// ここだけにある情報は持たない。
+/// ここだけにある情報は持たない。RAW から取り出した画像の控えの目録も置く。
 /// </summary>
 public sealed class RecordIndex(Workspace workspace)
 {
@@ -73,6 +73,63 @@ public sealed class RecordIndex(Workspace workspace)
         catch (SqliteException error)
         {
             throw new RecordException("索引を読めませんでした", error);
+        }
+    }
+
+    private const string PreviewTable = """
+        CREATE TABLE IF NOT EXISTS previews (path TEXT PRIMARY KEY, size INTEGER NOT NULL,
+            modified INTEGER NOT NULL, hash TEXT NOT NULL, orientation INTEGER NOT NULL);
+        """;
+
+    /// <summary>画像の控えの目録。読めなければ空を返し、RAW から作り直させる。</summary>
+    internal IReadOnlyList<CachedPreview> ReadPreviews()
+    {
+        var previews = new List<CachedPreview>();
+        if (!File.Exists(FilePath) || PathGuard.HasLink(workspace.Root, Folder + "/index.sqlite3")) return previews;
+        try
+        {
+            using var db = Connect(SqliteOpenMode.ReadOnly);
+            using var command = db.CreateCommand();
+            command.CommandText = "SELECT path, size, modified, hash, orientation FROM previews";
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                // 控えのファイル名に使うので、決めた形だけを受け取る
+                if (reader.GetString(3) is { Length: 64 } hash && hash.All(char.IsAsciiHexDigitLower))
+                    previews.Add(new CachedPreview(reader.GetString(0), reader.GetInt64(1),
+                        reader.GetInt64(2), hash, reader.GetInt32(4)));
+            }
+        }
+        catch (Exception error) when (error is SqliteException or InvalidOperationException or InvalidCastException)
+        {
+            previews.Clear();
+        }
+        return previews;
+    }
+
+    internal void WritePreview(CachedPreview preview)
+    {
+        if (PathGuard.HasLink(workspace.Root, Folder + "/index.sqlite3"))
+            throw new RecordException("索引の置き場所がリンクのため、書き込みません");
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+            using var db = Connect(SqliteOpenMode.ReadWriteCreate);
+            // 失っても RAW から作り直せるので、1 枚ごとにディスクへの書き込みを待たない
+            Execute(db, "PRAGMA synchronous = OFF");
+            Execute(db, PreviewTable);
+            using var command = db.CreateCommand();
+            command.CommandText = "INSERT OR REPLACE INTO previews VALUES ($path, $size, $modified, $hash, $orientation)";
+            command.Parameters.AddWithValue("$path", preview.Path);
+            command.Parameters.AddWithValue("$size", preview.Size);
+            command.Parameters.AddWithValue("$modified", preview.Modified);
+            command.Parameters.AddWithValue("$hash", preview.Hash);
+            command.Parameters.AddWithValue("$orientation", preview.Orientation);
+            command.ExecuteNonQuery();
+        }
+        catch (SqliteException error)
+        {
+            throw new RecordException("画像の控えを記録できませんでした", error);
         }
     }
 

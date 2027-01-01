@@ -60,8 +60,8 @@ function Save-Screen([string]$Name) {
     $bitmap.Save((Join-Path $Out "$Name.png"))
     $graphics.Dispose(); $bitmap.Dispose()
 }
-function Start-App {
-    $process = Start-Process $Exe -PassThru
+function Start-App([string]$Area = "") {
+    $process = if ($Area) { Start-Process $Exe -PassThru -ArgumentList "--workspace", "`"$Area`"" } else { Start-Process $Exe -PassThru }
     $appPids.Add($process.Id)
     $window = Wait-For {
         $process.Refresh()
@@ -69,6 +69,10 @@ function Start-App {
         if ($process.MainWindowHandle -ne 0) { $UIA::FromHandle($process.MainWindowHandle) }
     } "アプリの窓"
     return $process, $window
+}
+function Show-Records($Window) {
+    Invoke-Element (Find-Id $Window "RecordsButton")
+    Start-Sleep -Milliseconds 700
 }
 function Stop-App($Process) {
     $Process.CloseMainWindow() | Out-Null
@@ -87,6 +91,18 @@ function Assert-Equal($Expected, $Actual, [string]$What) {
 
 Copy-Item (Join-Path $Package "test-area/avalonia/faults/external-refs.md") (Join-Path $Workspace "notes")
 
+# 架空の RAW のフォルダと、それを指す試験領域。アプリが RAW のフォルダを変えないことも確かめる
+$raw = Join-Path ([IO.Path]::GetTempPath()) "apeiron-fake-raw"
+$rawArea = Join-Path ([IO.Path]::GetTempPath()) "apeiron-raw-area"
+dotnet $Probe raw (Join-Path $Package "test-area/avalonia/photos") $raw
+python (Join-Path $PSScriptRoot "../../shared/test-data/testdata.py") prepare --candidate avalonia --photos $raw --out $rawArea
+if ($LASTEXITCODE) { throw "架空の RAW の試験領域を作れません" }
+function Get-RawList {
+    (Get-ChildItem $raw -Recurse -Force | Sort-Object FullName | ForEach-Object {
+        "$($_.Name) $($_.Length) $($_.LastWriteTimeUtc.Ticks) $((Get-FileHash -LiteralPath $_.FullName).Hash)" }) -join "`n"
+}
+$rawBefore = Get-RawList
+
 # 通信（TCP・UDP、IPv4・IPv6）、名前の問い合わせ、プロセスの開始を 1 つの記録にまとめる
 $etl = Join-Path ([IO.Path]::GetTempPath()) "apeiron-observe.etl"
 Remove-Item $etl -ErrorAction Ignore
@@ -103,6 +119,7 @@ try {
     }
     Invoke-Phase "アプリ（編集・保存・再起動）" {
         $process, $window = Start-App
+        Show-Records $window
         Select-Entry $window "写真 A sample-a.jpg・メモあり"
         Set-Editor $window "窓の光`n"
         Save-Screen "1-memo"
@@ -119,6 +136,7 @@ try {
         Stop-App $process
 
         $process, $window = Start-App
+        Show-Records $window
         Select-Entry $window "写真 A sample-a.jpg・メモあり"
         Assert-Equal "窓の光`n" ((Get-Editor $window).Current.Value -replace "`r`n", "`n") "再起動後のメモ"
         Select-Entry $window "写真 C sample-c.jpg・メモなし"
@@ -127,6 +145,7 @@ try {
     }
     Invoke-Phase "アプリ（外部参照のノート）" {
         $process, $window = Start-App
+        Show-Records $window
         Select-Entry $window "ノート external-refs.md"
         Start-Sleep -Seconds 5
         Save-Screen "4-external-refs"
@@ -135,10 +154,26 @@ try {
         if (-not (Find-Element $window $UIA::NameProperty "画像：許可")) { throw "許可された画像が表示されていません" }
         Stop-App $process
     }
+    Invoke-Phase "アプリ（架空の RAW）" {
+        $process, $window = Start-App (Join-Path $rawArea "avalonia/workspace")
+        Wait-For { (Find-Id $window "PhotoPosition").Current.Name -eq "1 / 12" } "一覧の読み込み" | Out-Null
+        Save-Screen "5-raw-list"
+        if (-not (Find-Element $window $UIA::NameProperty "FAKE0012.ARW 表示できません")) { throw "壊れた RAW のエラーが出ていません" }
+        Select-Entry $window "FAKE0003.ARW"
+        Assert-Equal "3 / 12" (Find-Id $window "PhotoPosition").Current.Name "選択の位置"
+        Invoke-Element (Find-Id $window "WidenButton")
+        Start-Sleep -Milliseconds 700
+        Save-Screen "6-raw-portrait"
+        Stop-App $process
+    }
 }
 finally {
     logman stop apeiron-observe -ets | Out-Null
 }
+
+Assert-Equal $rawBefore (Get-RawList) "架空の RAW のフォルダ"
+$cached = @(Get-ChildItem (Join-Path $rawArea "avalonia/workspace/.apeiron/cache"))
+if ($cached.Count -ne 3 -or ($cached | Where-Object { $_.BaseName -ne (Get-FileHash $_.FullName).Hash })) { throw "取り出した JPEG の控えが正しくありません" }
 
 # ---- 集計 ----
 $events = Get-WinEvent -Path $etl -Oldest | ForEach-Object {
@@ -180,6 +215,7 @@ $report = @(
     "観察した時間:"
     $phases | ForEach-Object { "  $($_.Name): $([int]($_.End - $_.Begin).TotalSeconds) 秒" }
     "わざと通信する処理の記録: TCP/UDP $($controlTcp.Count) 件、名前 $($controlDns.Count) 件"
+    "架空の RAW 12 枚（1 枚は壊れたもの）: 一覧・縦位置・拡大を表示し、フォルダの内容・大きさ・更新日時は変わらない"
     "アプリを起動した回数: $($appPids.Count)、アプリが始めた子プロセス: $children"
     "アプリと子プロセスの通信: $($byApp.Count) 件"
     "外部参照の宛先への問い合わせ（全プロセス）: $($external.Count) 件"

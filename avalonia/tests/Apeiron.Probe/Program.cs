@@ -12,6 +12,7 @@ namespace Apeiron.Probe;
 /// hold      保存を指定した位置で止めて待つ。試験の側が強制終了する（G01）
 /// reconvert 本物の Windows の窓に、IME と同じ問い合わせを送って答えを確かめる
 /// connect   わざと通信する。通信の観察が働いていることの確認に使う（G05）
+/// raw       代用画像のフォルダから、架空の RAW のフォルダを作る。最後の 1 枚は壊す
 /// </summary>
 public static class Program
 {
@@ -24,6 +25,7 @@ public static class Program
             Enum.Parse<SavePoint>(args[4]), args[5]),
         "reconvert" => Reconvert(args[1]),
         "connect" => Connect(),
+        "raw" => MakeRaw(args[1], args[2]),
         _ => 2,
     };
 
@@ -38,6 +40,18 @@ public static class Program
         }) { Text = text };
         session.Save();
         return 1; // ここに来たら、指定した位置で止まらなかった
+    }
+
+    private static int MakeRaw(string photos, string output)
+    {
+        Directory.CreateDirectory(output);
+        var images = Directory.GetFiles(photos, "*.jpg").Order(StringComparer.Ordinal).ToList();
+        for (var i = 0; i < 12; i++)
+        {
+            var data = FakeArw.Build(File.ReadAllBytes(images[i % images.Count]), i % 3 == 2 ? 6 : 1);
+            File.WriteAllBytes(Path.Combine(output, $"FAKE{i + 1:0000}.ARW"), i == 11 ? data[..400] : data);
+        }
+        return 0;
     }
 
     private static int Connect()
@@ -60,10 +74,11 @@ public static class Program
     private static int Reconvert(string folder)
     {
         var failure = "窓が開きませんでした";
-        AppBuilder.Configure<App.App>().UsePlatformDetect().Start((app, _) =>
+        AppBuilder.Configure<App.App>().UsePlatformDetect().Start((app, args) =>
         {
             var window = new MainWindow();
             window.OpenWorkspace(folder);
+            _ = window.ShowScreenAsync(photos: false);
             window.Show();
             var stop = new CancellationTokenSource();
             DispatcherTimer.RunOnce(() =>

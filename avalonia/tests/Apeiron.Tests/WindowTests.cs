@@ -41,6 +41,7 @@ public class WindowTests
             };
             Window.Closed += (_, _) => Closed = true;
             Window.OpenWorkspace(Area.WorkspaceFolder);
+            _ = Window.ShowScreenAsync(photos: false);
             Window.Show();
             Settle();
         }
@@ -77,7 +78,7 @@ public class WindowTests
     }
 
     [AvaloniaFact]
-    public void 写真を選ぶと対応するメモだけが出て_メモのない写真では前のメモが残らない()
+    public async Task 写真を選ぶと対応するメモだけが出て_メモのない写真では前のメモが残らない()
     {
         using var screen = new Screen();
         Assert.Equal("窓のひかり\n", screen.Editor.Text);
@@ -88,10 +89,14 @@ public class WindowTests
         Assert.Equal("", screen.Editor.Text);
         Assert.True(screen.Editor.IsReadOnly);
         Assert.False(screen.Find<StackPanel>("OriginalPanel").IsVisible);
-        var image = screen.Find<Image>("PhotoImage").Bounds;
-        Assert.True(image.Width > 0);
-        Assert.Equal(90, ((Avalonia.Media.RotateTransform)screen
-            .Find<LayoutTransformControl>("PhotoRotation").LayoutTransform!).Angle);
+        var photo = screen.Find<PhotoView>("RecordPhoto");
+        for (var i = 0; i < 200 && photo.Image.Source is null; i++)
+        {
+            await Task.Delay(20);
+            Screen.Settle();
+        }
+        Assert.True(photo.Image.Placement.Width > 0);
+        Assert.Equal(90, photo.Image.Degrees);
     }
 
     [AvaloniaFact]

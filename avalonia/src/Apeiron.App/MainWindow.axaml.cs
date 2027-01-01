@@ -1,7 +1,9 @@
 using Apeiron.Core;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 
 namespace Apeiron.App;
@@ -13,13 +15,16 @@ public sealed record Entry(string Title, string Detail, Photo? Photo, RecordFile
 }
 
 /// <summary>
-/// 一覧・編集欄・写真かプレビューを並べた 1 つの画面。編集の対象は常に 1 件だけで、
-/// 切り替える前と閉じる前に <see cref="CanLeaveAsync"/> を必ず通す。
+/// 写真の画面と、撮影メモ・ノートの画面（一覧・編集欄・写真かプレビュー）を切り替える窓。
+/// 編集の対象は常に 1 件だけで、切り替える前と閉じる前に <see cref="CanLeaveAsync"/> を必ず通す。
 /// </summary>
 public partial class MainWindow : Window
 {
     private readonly DispatcherTimer _previewTimer;
+    private readonly EnlargedPhotos _enlarged;
     private Workspace? _workspace;
+    private PhotoFiles? _photoFiles;
+    private IReadOnlyList<Photo> _photos = [];
     private Entry? _current;
     private bool _loading;        // 画面の側から一覧の選択を書き換えている間
     private bool _leaving;        // 保存・破棄・キャンセルを尋ねている間
@@ -35,9 +40,37 @@ public partial class MainWindow : Window
     internal Func<string, Task<LeaveChoice>> AskLeave { get; init; }
     internal Func<string, Task> Notify { get; init; }
 
+    /// <summary>試験で、写真を読む前に遅れや失敗を割り込ませる。別のスレッドから呼ぶ。通常は null。</summary>
+    internal Action<Photo>? BeforePhotoLoad { get; init; }
+
+    /// <summary>試験で、フォルダを選ぶ画面の代わりに答える。</summary>
+    internal Func<Task<string?>> PickFolder { get; init; }
+
+    internal EnlargedPhotos Enlarged => _enlarged;
+    internal bool ShowsPhotos => Photos.IsVisible;
+
     public MainWindow()
     {
         InitializeComponent();
+        _enlarged = new EnlargedPhotos(photo => LoadPhoto(photo, null));
+        _enlarged.Changed += () =>
+        {
+            Photos.Show(Photos.IsVisible ? _enlarged.Current : new EnlargedState(null, null, null));
+            RecordPhoto.Show(Records.IsVisible ? _enlarged.Current : new EnlargedState(null, null, null));
+            ShowPosition();
+            if (!_enlarged.IsBusy) Photos.Thumbnails?.Pump();
+        };
+        Photos.SelectionChanged += SelectEnlarged;
+        Photos.Progressed += ShowPosition;
+        PickFolder = PickFolderAsync;
+        PhotosButton.Click += (_, _) => _ = ShowScreenAsync(photos: true);
+        RecordsButton.Click += (_, _) => _ = ShowScreenAsync(photos: false);
+        OpenPhotosButton.Click += (_, _) => _ = OpenPhotosAsync();
+        // 一覧やボタンより先に受け取る。文字を入力する画面では何もしない
+        AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (Photos.IsVisible && e.KeyModifiers == KeyModifiers.None && Photos.HandleKey(e.Key)) e.Handled = true;
+        }, RoutingStrategies.Tunnel);
         AskLeave = name => ChoiceDialog.AskLeaveAsync(this, name);
         Notify = message => ChoiceDialog.NotifyAsync(this, message);
 
@@ -55,6 +88,7 @@ public partial class MainWindow : Window
         // Avalonia は最後に加えた処理の戻り値だけを使うので、IME に答えを返す再変換を最後にする
         ImeClause.Attach(this, Editor, ShowComposition);
         ImeReconversion.Attach(this, Editor);
+        SetScreen(photos: true);
         ShowState("");
     }
 
@@ -63,12 +97,67 @@ public partial class MainWindow : Window
         try
         {
             _workspace = Workspace.Open(folder);
+            _photoFiles = new PhotoFiles(_workspace);
             ReloadEntries(selectFirst: true);
         }
         catch (Exception error) when (error is RecordException or ArgumentException or IOException)
         {
             ShowState(error is RecordException ? error.Message : "試験データの場所を読み取れません");
         }
+    }
+
+    // ---- 画面とフォルダの切り替え ----
+
+    /// <summary>写真の画面と、撮影メモ・ノートの画面を切り替える。未保存なら先に尋ねる。</summary>
+    internal async Task ShowScreenAsync(bool photos)
+    {
+        if (_leaving || photos == Photos.IsVisible || !await CanLeaveAsync()) return;
+        // 破棄を選んだときに、戻っても編集前の内容が出るようにする
+        if (Session?.IsDirty == true && _current is { } entry) Load(entry);
+        SetScreen(photos);
+    }
+
+    private void SetScreen(bool photos)
+    {
+        Photos.IsVisible = photos;
+        Records.IsVisible = !photos;
+        PhotosButton.FontWeight = photos ? FontWeight.Bold : FontWeight.Normal;
+        RecordsButton.FontWeight = photos ? FontWeight.Normal : FontWeight.Bold;
+        DirtyState.IsVisible = SaveButton.IsVisible = !photos;
+        SelectEnlarged();
+        if (photos) Dispatcher.UIThread.Post(Photos.FocusSelected, DispatcherPriority.Loaded);
+    }
+
+    /// <summary>出ている画面で選んでいる写真を、拡大する対象にする。</summary>
+    private void SelectEnlarged() =>
+        _enlarged.Select(_photos, Photos.IsVisible ? Photos.Selected : _current?.Photo);
+
+    private async Task<string?> PickFolderAsync()
+    {
+        var folders = await StorageProvider.OpenFolderPickerAsync(
+            new FolderPickerOpenOptions { Title = "写真のフォルダを開く（読み取り専用）" });
+        return folders is [var folder, ..] ? folder.TryGetLocalPath() ?? "" : null;
+    }
+
+    internal async Task OpenPhotosAsync()
+    {
+        if (_workspace is null || _leaving || await PickFolder() is not { } folder || !await CanLeaveAsync()) return;
+        try
+        {
+            if (folder == "") throw new RecordException("この場所は開けません。この PC の中のフォルダを指定してください");
+            _workspace.OpenPhotos(folder);
+        }
+        catch (Exception error) when (error is RecordException or ArgumentException or IOException)
+        {
+            ShowState(error is RecordException ? error.Message : "写真のフォルダを開けません");
+            return;
+        }
+        _current = null;
+        Session = null;
+        ReloadEntries(selectFirst: true);
+        if (_current is null) Load(new Entry("", "", null, null));
+        SetScreen(photos: true);
+        ShowState(_photos.Count == 0 ? "このフォルダの直下に RAW（.arw）がありません" : "");
     }
 
     // ---- 一覧 ----
@@ -112,6 +201,12 @@ public partial class MainWindow : Window
         _loading = false;
         Warnings.Text = string.Join("\n", warnings);
         WarningPanel.IsVisible = warnings.Count > 0;
+        if (Photos.Thumbnails is null || !_photos.SequenceEqual(contents.Photos))
+        {
+            _photos = contents.Photos;
+            Photos.SetPhotos(_photos, LoadPhoto, () => _enlarged.IsBusy);
+            SelectEnlarged();
+        }
         if (selectFirst && entries.Count > 0) Entries.SelectedIndex = 0;
     }
 
@@ -162,8 +257,8 @@ public partial class MainWindow : Window
         PreviewPanel.IsVisible = entry.Photo is null;
         OriginalPanel.IsVisible = Session?.Document.Memo is not null;
         Original.Text = Session?.Document.Memo?.Original.TrimEnd('\n');
-        if (entry.Photo is not null) ShowPhoto(entry.Photo);
-        else ShowPreview();
+        SelectEnlarged();
+        if (entry.Photo is null) ShowPreview();
         ShowState(message);
     }
 
@@ -174,22 +269,15 @@ public partial class MainWindow : Window
         Editor.CaretIndex = Math.Min(caret, text.Length);
     }
 
-    private void ShowPhoto(Photo photo)
+    /// <summary>写真を読んで画像にする。画面とは別のスレッドで動く。</summary>
+    private DecodedPhoto LoadPhoto(Photo photo, int? width)
     {
-        (PhotoImage.Source as IDisposable)?.Dispose();
-        PhotoImage.Source = null;
-        PhotoError.Text = "";
-        try
-        {
-            var (bitmap, degrees) = PhotoLoader.Load(photo.Path);
-            PhotoImage.Source = bitmap;
-            PhotoRotation.LayoutTransform = new RotateTransform(degrees);
-        }
-        catch (Exception error) when (PhotoLoader.IsReadFailure(error))
-        {
-            PhotoError.Text = "この写真を表示できません";
-        }
+        BeforePhotoLoad?.Invoke(photo);
+        return PhotoLoader.Decode(_photoFiles!.Read(photo), width);
     }
+
+    private void ShowPosition() => PhotoPosition.Text = !Photos.IsVisible ? "" : Photos.Position
+        + (_photoFiles?.CacheFailed == true ? "　画像の控えを作れません（表示はできます）" : "");
 
     private void ShowPreview()
     {
@@ -277,6 +365,13 @@ public partial class MainWindow : Window
         {
             _leaving = false;
         }
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        base.OnClosed(e);
+        _enlarged.Dispose();
+        Photos.Thumbnails?.Dispose();
     }
 
     protected override void OnClosing(WindowClosingEventArgs e)
