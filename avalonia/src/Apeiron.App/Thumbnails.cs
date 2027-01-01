@@ -77,7 +77,7 @@ internal sealed class Thumbnails(IReadOnlyList<Photo> photos, Func<Photo, Decode
         _loading.Add(tile);
         DecodedPhoto? image = null;
         try { image = await Task.Run(() => load(tile.Photo)); }
-        catch (Exception error) when (PhotoLoader.IsReadFailure(error)) { }
+        catch (Exception) { } // どんな失敗でも、この 1 枚だけを「表示できません」にする
         _loading.Remove(tile);
         if (_disposed)
         {

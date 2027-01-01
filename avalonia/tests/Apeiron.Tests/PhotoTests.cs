@@ -240,7 +240,8 @@ public class PhotoTests
                 Settle();
                 if (done()) return;
             }
-            Assert.Fail($"待ち時間を過ぎました：{what}");
+            Assert.Fail($"待ち時間を過ぎました：{what}（選択 {Window.Enlarged.Current}、保持 {Window.Enlarged.Held}、"
+                        + $"一覧 {Position}、読んだ順 {string.Join(" ", Loads.TakeLast(12))}）");
         }
 
         public async Task OpenRaw()
@@ -415,6 +416,8 @@ public class PhotoTests
         using var gate = new SemaphoreSlim(0);
         using var screen = new Screen(200, _ => gate.Wait());
         await screen.OpenRaw();
+        await screen.Until(() => screen.Loads.Contains("0000.ARW"), "選んだ写真の読み込みの開始");
+        Assert.Equal(["0000.ARW"], screen.Loads.Where(n => n.EndsWith(".ARW"))); // 一覧の画像より先に読む
         screen.Tiles.Scroll!.Offset = new Vector(0, 160 * 30);
         screen.Settle();
         while (screen.Loads.TryDequeue(out _)) { }
@@ -422,7 +425,7 @@ public class PhotoTests
         await screen.Until(() => screen.Loads.Count >= 6, "読み込みの開始");
         var columns = (int)(screen.Tiles.Scroll.Viewport.Width / 176);
         // 拡大する 1 枚とその前後のほかは、いま見えている行から読む
-        var tiles = screen.Loads.Select(n => int.Parse(n[..4])).Where(i => i > 2).ToList();
+        var tiles = screen.Loads.Where(n => n.EndsWith(".ARW")).Select(n => int.Parse(n[..4])).Where(i => i > 2).ToList();
         Assert.NotEmpty(tiles);
         Assert.All(tiles, i => Assert.InRange(i, 30 * columns, 36 * columns));
         screen.Tiles.SelectedIndex = 150;

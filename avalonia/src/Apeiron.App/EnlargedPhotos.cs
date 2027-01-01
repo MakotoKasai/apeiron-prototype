@@ -42,9 +42,9 @@ internal sealed class EnlargedPhotos(Func<Photo, DecodedPhoto> load) : IDisposab
         foreach (var (key, cancel) in _loading)
             if (!_wanted.Contains(key)) cancel.Cancel();
         foreach (var key in _failed.Keys.Except(_wanted).ToList()) _failed.Remove(key); // 選び直せば読み直す
+        Pump();            // 知らせる前に読み始め、一覧の画像に先を越されないようにする
         Changed?.Invoke(); // 前の画像を画面から外してから捨てる
         foreach (var (_, image) in unused) image.Dispose();
-        Pump();
     }
 
     private void Pump()
@@ -70,8 +70,9 @@ internal sealed class EnlargedPhotos(Func<Photo, DecodedPhoto> load) : IDisposab
             image = await Task.Run(() => load(photo), token);
         }
         catch (OperationCanceledException) { }
-        catch (Exception failure) when (PhotoLoader.IsReadFailure(failure))
+        catch (Exception failure)
         {
+            // 壊れた画像で部品がどんな失敗をしても、この 1 枚だけのエラーにし、次の写真へ進めるようにする
             error = failure is InvalidDataException ? failure.Message : "ファイルを読み取れません";
         }
         _loading.Remove(photo);
