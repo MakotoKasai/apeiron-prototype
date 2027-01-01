@@ -79,6 +79,10 @@ public sealed class TestArea : IDisposable
 
     public void Dispose()
     {
+        // 先にリンクだけを消し、リンク先の中身には触れない
+        foreach (var folder in Directory.EnumerateDirectories(Root, "*", new EnumerationOptions
+                 { RecurseSubdirectories = true, AttributesToSkip = 0 }).ToList())
+            if (new DirectoryInfo(folder).LinkTarget is not null) Directory.Delete(folder);
         foreach (var file in Directory.EnumerateFiles(Root, "*", new EnumerationOptions
                  { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint }))
             File.SetAttributes(file, FileAttributes.Normal);

@@ -24,19 +24,25 @@ public static class SafeFile
         Action<SavePoint>? at = null)
     {
         var temp = path + ".tmp";
-        // 前回の保存が途中で止まったときの残り。リンクだった場合もリンク先には書かない。
-        File.Delete(temp);
+        bool replaced;
         try
         {
-            WriteNew(temp, updated, () => at?.Invoke(SavePoint.WritingTemp));
+            using (var stream = Retry(() =>
+                   {
+                       // 前回の保存が途中で止まったときの残り。リンクだった場合もリンク先には書かない。
+                       File.Delete(temp);
+                       return Create(temp);
+                   }))
+                Write(stream, updated, () => at?.Invoke(SavePoint.WritingTemp));
             at?.Invoke(SavePoint.TempWritten);
-            if (!IsSame(path, loaded))
+            replaced = Retry(() =>
             {
-                File.Delete(temp);
-                return false;
-            }
-            at?.Invoke(SavePoint.BeforeReplace);
-            File.Move(temp, path, overwrite: true);
+                // 待ってやり直す間にも外部で変わり得るので、置き換えるたびに確かめる
+                if (!IsSame(path, loaded)) return false;
+                at?.Invoke(SavePoint.BeforeReplace);
+                File.Move(temp, path, overwrite: true);
+                return true;
+            });
         }
         catch (TempExistsException)
         {
@@ -47,8 +53,30 @@ public static class SafeFile
             TryDelete(temp);
             throw;
         }
-        at?.Invoke(SavePoint.Replaced);
-        return true;
+        if (replaced) at?.Invoke(SavePoint.Replaced);
+        else TryDelete(temp);
+        return replaced;
+    }
+
+    /// <summary>
+    /// Windows では、ウイルス対策などが書いた直後のファイルを一瞬つかんで失敗することがある。
+    /// 共有違反とアクセス拒否だけを、合計 0.5 秒ほど待ってやり直す。
+    /// </summary>
+    private static T Retry<T>(Func<T> action)
+    {
+        const int sharingViolation = unchecked((int)0x80070020);
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return action();
+            }
+            catch (Exception error) when (attempt < 10 && OperatingSystem.IsWindows()
+                && (error is UnauthorizedAccessException || error.HResult == sharingViolation))
+            {
+                Thread.Sleep(50);
+            }
+        }
     }
 
     /// <summary>
@@ -67,7 +95,11 @@ public static class SafeFile
             var target = Path.Combine(folder, name);
             try
             {
-                File.Move(temp, target, overwrite: false);
+                Retry(() =>
+                {
+                    File.Move(temp, target, overwrite: false);
+                    return true;
+                });
                 return name;
             }
             catch (IOException) when (Path.Exists(target))
@@ -92,7 +124,8 @@ public static class SafeFile
             var temp = Path.Combine(folder, name + ".tmp");
             try
             {
-                WriteNew(temp, content, () => at?.Invoke(SavePoint.WritingConflict));
+                using (var stream = Create(temp))
+                    Write(stream, content, () => at?.Invoke(SavePoint.WritingConflict));
                 return (name, temp);
             }
             catch (TempExistsException)
@@ -105,26 +138,26 @@ public static class SafeFile
 
     private sealed class TempExistsException : IOException;
 
-    private static void WriteNew(string path, byte[] content, Action halfway)
+    private static FileStream Create(string path)
     {
-        FileStream stream;
         try
         {
-            stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            return new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
         }
         catch (IOException) when (Path.Exists(path))
         {
             throw new TempExistsException();
         }
-        using (stream)
-        {
-            var half = content.Length / 2;
-            stream.Write(content, 0, half);
-            stream.Flush();
-            halfway();
-            stream.Write(content, half, content.Length - half);
-            stream.Flush(flushToDisk: true);
-        }
+    }
+
+    private static void Write(FileStream stream, byte[] content, Action halfway)
+    {
+        var half = content.Length / 2;
+        stream.Write(content, 0, half);
+        stream.Flush();
+        halfway();
+        stream.Write(content, half, content.Length - half);
+        stream.Flush(flushToDisk: true);
     }
 
     private static bool IsSame(string path, byte[] loaded)
