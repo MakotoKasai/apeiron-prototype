@@ -62,7 +62,7 @@ py benchmarks/summarize.py benchmarks/sample/trials-synthetic.csv --plan benchma
 - 3 で、すべての行が `PASS` になる
 - 4 で、[集計例](benchmarks/sample/summary-synthetic.csv)と同じ内容が表示される。架空のログにはわざと欠落を入れてあるため、「注意」も表示される
 
-自動試験は次の 2 つです。どちらも最後に `OK` と出れば成功です。
+自動試験は次の 2 つです。どちらも最後に `OK` と出れば成功です。Windows でリンクを作る権限がない場合は、リンクを使う 5 件だけが理由付きで省略され、`OK (skipped=5)` と出ます。
 
 ~~~powershell
 py -m unittest discover -s shared/test-data/tests

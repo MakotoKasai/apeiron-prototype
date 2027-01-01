@@ -27,6 +27,16 @@ def run(*argv) -> tuple[int, str]:
     return code, text.getvalue()
 
 
+def make_link(test: unittest.TestCase, target: Path, link: Path) -> None:
+    """リンクを作る。Windows で作成権限がないときだけ、理由を付けてその確認を省く。"""
+    try:
+        os.symlink(target, link, target_is_directory=target.is_dir())
+    except OSError as error:
+        if getattr(error, "winerror", None) != 1314:  # ERROR_PRIVILEGE_NOT_HELD
+            raise
+        test.skipTest("リンクの作成権限がない（WinError 1314）")
+
+
 def snapshot(folder: Path) -> dict[str, bytes]:
     return {p.relative_to(folder).as_posix(): p.read_bytes()
             for p in folder.rglob("*") if p.is_file()}
@@ -105,28 +115,27 @@ class PrepareTest(AreaCase):
         outside = self.root / "outside"
         outside.mkdir()
         area.prepare(self.out, ("avalonia",))
-        try:
-            os.symlink(outside, self.out / "tauri", target_is_directory=True)
-        except OSError:
-            self.skipTest("この環境ではリンクを作れない")
+        make_link(self, outside, self.out / "tauri")
         with self.assertRaises(area.AreaError):
             area.prepare(self.out)
         self.assertEqual(list(outside.iterdir()), [])
 
-    def test_temporary_file_does_not_follow_link(self):
+    def check_temporary_file(self, link):
         outside = self.root / "外のファイル.txt"
         outside.write_bytes("残す".encode())
         area.prepare(self.out, ("avalonia",))
         photos = self.out / "tauri/photos"
         photos.mkdir(parents=True)
-        os.link(outside, photos / "sample-b.jpg.tmp")
-        try:
-            os.symlink(outside, photos / "sample-a.jpg.tmp")
-        except OSError:
-            pass  # リンクを作れない環境でも、ハードリンクの確認は行う
+        link(outside, photos / "sample-a.jpg.tmp")
         area.prepare(self.out)
         self.assertEqual(outside.read_bytes(), "残す".encode())
         self.assertEqual(len(list(photos.iterdir())), 3)
+
+    def test_temporary_file_does_not_follow_hard_link(self):
+        self.check_temporary_file(os.link)
+
+    def test_temporary_file_does_not_follow_symbolic_link(self):
+        self.check_temporary_file(lambda target, link: make_link(self, target, link))
 
     def test_raw_folder_is_only_read(self):
         folder = self.raw_folder(["_b.ARW", "A10.arw", "a2.ARW", "C.ARW", "x.jpg"])
@@ -234,23 +243,26 @@ class CleanTest(AreaCase):
         self.assertEqual(late.read_bytes(), b"raw")
         self.assertTrue((self.out / area.MARKER).exists())
 
-    def test_links_stop_clean_and_are_not_followed(self):
+    def check_link_stops_clean(self, name: str, to_folder: bool):
         area.prepare(self.out)
         outside = self.root / "outside"
         outside.mkdir()
         (outside / "sample.md").write_text("残す", encoding="utf-8")
-        for name in ("link", "avalonia/photos/link"):
-            with self.subTest(name=name):
-                try:
-                    os.symlink(outside, self.out / name, target_is_directory=True)
-                except OSError:
-                    self.skipTest("この環境ではリンクを作れない")
-                self.assert_clean_refused()
-                (self.out / name).unlink()
-        photo = self.out / "avalonia/photos/sample-a.jpg"
-        photo.unlink()
-        os.symlink(outside / "sample.md", photo)
+        link = self.out / name
+        link.unlink(missing_ok=True)
+        make_link(self, outside if to_folder else outside / "sample.md", link)
         self.assert_clean_refused()
+        self.assertTrue(link.is_symlink())
+        self.assertEqual((outside / "sample.md").read_text(encoding="utf-8"), "残す")
+
+    def test_folder_link_at_top_stops_clean(self):
+        self.check_link_stops_clean("link", True)
+
+    def test_folder_link_in_subfolder_stops_clean(self):
+        self.check_link_stops_clean("avalonia/photos/link", True)
+
+    def test_file_link_with_expected_name_stops_clean(self):
+        self.check_link_stops_clean("avalonia/photos/sample-a.jpg", False)
 
     @unittest.skipUnless(os.name == "nt", "ジャンクションは Windows だけにある")
     def test_junction_stops_clean_and_is_not_followed(self):
@@ -261,6 +273,23 @@ class CleanTest(AreaCase):
         (outside / "keep.DNG").write_bytes(b"raw")
         _winapi.CreateJunction(str(outside), str(self.out / "avalonia/photos/junction"))
         self.assert_clean_refused()
+
+
+class MakeLinkTest(unittest.TestCase):
+    """権限不足だけを省略し、ほかの失敗は隠さないことを確かめる。"""
+
+    def attempt(self, winerror):
+        error = OSError("リンクを作れない")
+        error.winerror = winerror
+        with mock.patch.object(os, "symlink", side_effect=error):
+            make_link(self, Path("a"), Path("b"))
+
+    def test_only_missing_privilege_is_skipped(self):
+        with self.assertRaisesRegex(unittest.SkipTest, "1314"):
+            self.attempt(1314)
+        for other in (None, 5, 183):
+            with self.assertRaises(OSError):
+                self.attempt(other)
 
 
 class VerifyTest(AreaCase):
