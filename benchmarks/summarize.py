@@ -314,7 +314,7 @@ def summarize(rows: list[dict], plan: list[dict[str, str]], photos: int | None =
 TYPING_CONDITIONS = tuple(
     (kind, loading) for kind in ("composing", "committed") for loading in ("no", "yes"))
 # 4 条件をまとめて判定するとき、そろっていなければならない列
-TYPING_SHARED = ("commit", "build", "os", "display_scale", "view_px")
+TYPING_SHARED = ("commit", "build", "os", "display_scale", "view_px", "end_event")
 
 
 def typing_overall(summary: list[dict[str, str]], candidate: str,

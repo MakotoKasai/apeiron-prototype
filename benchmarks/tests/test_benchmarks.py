@@ -316,6 +316,18 @@ class RealPlanTest(unittest.TestCase):
         mixed[0] = ({**mixed[0][0], "commit": "1111111"}, *mixed[0][1:])
         self.assertEqual(self.overall(mixed)[0], "incomplete")
 
+    def test_typing_conditions_must_share_end_event(self):
+        same = self.typing(end_event="painted")
+        self.assertEqual(self.overall(same), ("met", []))
+        for number, condition in enumerate(self.FOUR):
+            with self.subTest(condition=condition):
+                other = [({**c, "end_event": "queued"}, n, v) if c | condition == c else (c, n, v)
+                         for c, n, v in same]
+                # 条件ごとには目標内でも、測った区間が違うので 4 条件では判定できない
+                self.assertEqual({r["target"] for r in self.summary(other)}, {"met"})
+                self.assertEqual(self.overall(other),
+                                 ("incomplete", ["4 条件でそろっていない列: end_event"]))
+
     def test_overall_is_printed_apart_from_csv(self):
         with tempfile.TemporaryDirectory() as folder:
             source, out = Path(folder) / "log.csv", Path(folder) / "out.csv"

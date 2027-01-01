@@ -50,11 +50,11 @@ py benchmarks/compare_extracts.py local/avalonia-extract.csv local/tauri-extract
 | `view_px` | 画像を表示する領域の大きさ。例 `1280x856`。画像を使わなければ `none` |
 | `drive` | RAW の置き場所 `ssd` / `hdd`。B05 では試験領域と検索用データベースの置き場所 |
 | `phase` | `initial`（初回）/ `redisplay`（再表示） |
-| `os_cache` | `after_reboot`（PC を再起動した直後）/ `warm`（写真を一巡表示し、アプリを起動し直した）/ `unknown`。**再表示では `warm` だけを受け付ける。** 再起動直後も空とは限らない |
+| `os_cache` | `after_reboot`（PC を再起動した直後）/ `warm`（写真を一巡表示し、アプリを起動し直した。B05 では一巡のときに 4 語も各 1 回検索する）/ `unknown`。**再表示では `warm` だけを受け付ける。** 再起動直後も空とは限らない |
 | `run` | 同じ条件での何回目か。1 から |
 | `scenario`・`metric` | 下の「計測イベント」 |
 | `method` | `internal`（アプリ内の時計）/ `video`（録画） |
-| `end_event` | 終了とみなした実際のイベントの名前。描画の完了を直接取れない場合も、代わりに使ったものを書く |
+| `end_event` | 終了とみなした実際のイベントの名前。描画の完了を直接取れない場合も、代わりに使ったものを書く。B04 では 4 条件で同じものを使う |
 | `prefetch` | 前後に先読みする枚数。標準は `2`、なしは `0`。不明は `unknown` |
 | `cache_limit` | 拡大用のデコード済み画像の上限。表示中を含め `5`。不明は `unknown` |
 | `input_mode` | `auto`（一定間隔の自動入力）/ `hold`（長押し相当）/ `single`（1 回ずつ）/ `none` |
@@ -78,7 +78,7 @@ py benchmarks/compare_extracts.py local/avalonia-extract.csv local/tauri-extract
 | B02 | フォルダ選択の確定 | `first_photo` 最初の写真の表示、`operable` 一覧を操作できる、`all_loaded` 読み込み完了 |
 | B03 | キー入力の受領 | `photo_drawn` 該当する画像の描画 |
 | B04 | 入力イベントの受領 | `text_drawn` 対応する文字の描画 |
-| B05 | 検索の実行 | `query_done` 問い合わせの完了、`result_drawn` 先頭の結果か 0 件の表示。試行 1〜5 は「光」、6〜10 は「構図」、11〜15 は「食後の」、16〜20 は「海岸」 |
+| B05 | 検索の実行 | `query_done` 問い合わせの完了、`result_drawn` 先頭の結果か 0 件の表示。試行 1〜5 は「光」、6〜10 は「構図」、11〜15 は「食後の」、16〜20 は「海岸」。準備の検索は記録しない |
 
 次の写真へ移ったために描画されなかった回は `undrawn` です。入力し直した別の試行の描画で埋めません。
 
@@ -100,7 +100,7 @@ py benchmarks/compare_extracts.py local/avalonia-extract.csv local/tauri-extract
 | `incomplete` | 有効な値は目標内だが、未描画・失敗・不足がある。達成とは扱わない |
 | `not_measurable` | 有効な値がない |
 
-**B04 の総合判定**　`--pool-runs` を付けると、4 条件を通した機械判定も画面に出します。4 条件すべてが `met` で、コミット・ビルド・OS・表示の条件がそろっているときだけ `met` です。条件の記録がなければ `incomplete` になります。CSV には条件ごとの行だけを書きます。
+**B04 の総合判定**　`--pool-runs` を付けると、4 条件を通した機械判定も画面に出します。4 条件すべてが `met` で、コミット・ビルド・OS・表示の条件・終了イベント（`end_event`）がそろっているときだけ `met` です。条件の記録がない場合と、そろっていない列がある場合は `incomplete` になり、理由に条件か列の名前を示します。CSV には条件ごとの行だけを書きます。
 
 **機械判定は、渡されたログだけを見た結果です。** 差し替える前の未描画や外乱は分かりません。最終判定は、[実機測定票](../docs/measurement-sheet.md)の 10 章で元のログを確かめてから書きます。同じ回の元のログと再測定のログを両方渡すと、重複として止まります。
 
