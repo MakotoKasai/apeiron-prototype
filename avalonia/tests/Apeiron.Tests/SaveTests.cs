@@ -333,6 +333,12 @@ public class SaveTests(ITestOutputHelper output)
         Assert.Equal(SaveStatus.Failed, session.Save().Status); // 競合ファイルが書きかけで残る
         await KillAt(area, file, SavePoint.WritingTemp, "別の保存\n");
         File.Delete(path);
+        // Windows では終了した直後もファイルが一瞬閉じ切らないので、比べるために読めるまで待つ
+        Assert.True(SpinWait.SpinUntil(() =>
+        {
+            try { return area.Bytes(file.RelativePath + ".tmp").Length > 0; }
+            catch (IOException) { return false; }
+        }, TimeSpan.FromSeconds(10)));
         AssertNotRecovered(area, file);
     }
 

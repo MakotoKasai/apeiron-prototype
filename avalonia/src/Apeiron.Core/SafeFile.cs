@@ -191,10 +191,11 @@ public static class SafeFile
             if (Path.Exists(path) || !NamesIn(folder).Any(IsKept)) continue;
             using var _ = SaveLock.Acquire(path);
             if (Path.Exists(path) || !File.Exists(temp)) continue; // 待つ間に保存が終わった
-            var updated = File.ReadAllBytes(temp);
+            // 強制終了の直後は、一時ファイルがまだ閉じ切っていないことがある
+            var updated = Retry(() => File.ReadAllBytes(temp));
             var kept = NamesIn(folder).Where(IsKept).FirstOrDefault(n =>
-                n[..^4] == KeptName(path, temp, File.ReadAllBytes(Path.Combine(folder, n)), updated));
-            if (kept is not null) File.Move(Path.Combine(folder, kept), path, overwrite: false);
+                n[..^4] == KeptName(path, temp, Retry(() => File.ReadAllBytes(Path.Combine(folder, n))), updated));
+            if (kept is not null && !TryMove(Path.Combine(folder, kept), path)) continue; // 先に作られていた
             results.Add((original, kept is not null));
         }
         return results;
