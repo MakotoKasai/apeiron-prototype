@@ -14,7 +14,7 @@ apeiron の技術候補を比較するための試作と検証
 | [benchmarks/](benchmarks/README.md) | 計測ログの形式、集計、架空のログ |
 | docs/ | [実機測定票](docs/measurement-sheet.md)、[日本語入力の確認票](docs/ime-check.md)、[通信の確認手順](docs/network-check.md)、[共通ツール](docs/tools.md)、報告（[Avalonia](docs/reports/avalonia.md)・[Tauri](docs/reports/tauri.md)） |
 
-設計は [apeiron-concept の d01f9ac](https://github.com/MakotoKasai/apeiron-concept/tree/d01f9ac9a646d244f1a948518ae5e848aaaf577e) を基準にしています。
+設計は [apeiron-concept の fd1604b](https://github.com/MakotoKasai/apeiron-concept/tree/fd1604b74c442acfd5b82618ffabee1fb1e64f9f) を基準にしています。
 
 ## 必要なもの
 
@@ -98,6 +98,7 @@ py shared/test-data/testdata.py clean --yes
 消すのは、目印のファイルがある試験領域の中の、試験用と決めた名前のファイルだけです。
 
 - **想定外のファイルやリンクが 1 件でもあれば、何も消さずに止まります。** 写真の形式や、下位のフォルダの中かどうかは問いません。表示された名前を確かめ、別の場所へ移してからやり直してください。自分で加えたノートも対象です。
+- **`sample.conflict-1.md` のような競合ファイルは、保存が競合したときの編集内容です。** 残っている間は片付けません。元のファイルと見比べ、必要な内容を試験領域の外へ移してください（[規則](shared/schema.md)）。
 - 確認だけのときも `--yes` を付けたときも、毎回点検します。
 - 見本のメモやノートを**同じ名前のまま**書き換えた内容は消えます。残したいものは先に移してください。
 
