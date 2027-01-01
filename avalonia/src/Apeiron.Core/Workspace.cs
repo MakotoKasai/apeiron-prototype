@@ -12,7 +12,11 @@ public sealed record RecordFile(RecordKind Kind, string Name)
     public string RelativePath => $"{Folder}/{Name}";
 }
 
-public sealed record Photo(string FileName, string Path, string? Id);
+public sealed record Photo(string FileName, string Path, string? Id)
+{
+    /// <summary>画面に出す名前。拡張子を除いたファイル名。</summary>
+    public string DisplayName => IOPath.GetFileNameWithoutExtension(FileName);
+}
 
 public sealed record MemoEntry(RecordFile File, MemoFields Fields, string Body);
 

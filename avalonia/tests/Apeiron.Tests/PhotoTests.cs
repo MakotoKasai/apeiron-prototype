@@ -371,7 +371,7 @@ public class PhotoTests
         File.Copy(Path.Combine(folder, "faults", "broken.jpg"), Path.Combine(folder, "photos", "sample-b2.jpg"));
         screen.Window.OpenWorkspace(screen.Area.WorkspaceFolder);
         await screen.Until(() => screen.Photos.Thumbnails!.Done == 4, "一覧の読み込み");
-        Assert.Equal(["sample-a.jpg", "sample-b.jpg", "sample-b2.jpg 表示できません", "sample-c.jpg"],
+        Assert.Equal(["sample-a", "sample-b", "sample-b2 表示できません", "sample-c"],
             screen.Photos.Thumbnails!.Tiles.Select(t => t.ToString()));
     }
 

@@ -120,7 +120,7 @@ try {
     Invoke-Phase "アプリ（編集・保存・再起動）" {
         $process, $window = Start-App
         Show-Records $window
-        Select-Entry $window "写真 A sample-a.jpg・メモあり"
+        Select-Entry $window "sample-a メモあり"
         Set-Editor $window "窓の光`n"
         Save-Screen "1-memo"
         Save-Editor $window
@@ -137,9 +137,9 @@ try {
 
         $process, $window = Start-App
         Show-Records $window
-        Select-Entry $window "写真 A sample-a.jpg・メモあり"
+        Select-Entry $window "sample-a メモあり"
         Assert-Equal "窓の光`n" ((Get-Editor $window).Current.Value -replace "`r`n", "`n") "再起動後のメモ"
-        Select-Entry $window "写真 C sample-c.jpg・メモなし"
+        Select-Entry $window "sample-c メモなし"
         Save-Screen "3-photo-c"
         Stop-App $process
     }
@@ -158,8 +158,8 @@ try {
         $process, $window = Start-App (Join-Path $rawArea "avalonia/workspace")
         Wait-For { (Find-Id $window "PhotoPosition").Current.Name -eq "1 / 12" } "一覧の読み込み" | Out-Null
         Save-Screen "5-raw-list"
-        if (-not (Find-Element $window $UIA::NameProperty "FAKE0012.ARW 表示できません")) { throw "壊れた RAW のエラーが出ていません" }
-        Select-Entry $window "FAKE0003.ARW"
+        if (-not (Find-Element $window $UIA::NameProperty "FAKE0012 表示できません")) { throw "壊れた RAW のエラーが出ていません" }
+        Select-Entry $window "FAKE0003"
         Assert-Equal "3 / 12" (Find-Id $window "PhotoPosition").Current.Name "選択の位置"
         Invoke-Element (Find-Id $window "WidenButton")
         Start-Sleep -Milliseconds 700

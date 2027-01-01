@@ -10,7 +10,7 @@ internal sealed class PhotoTile(Photo photo) : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
 
     public Photo Photo { get; } = photo;
-    public string Name => Photo.FileName;
+    public string Name => Photo.DisplayName;
     public Bitmap? Image { get; private set; }
     public double Degrees { get; private set; }
     public string State { get; private set; } = "";

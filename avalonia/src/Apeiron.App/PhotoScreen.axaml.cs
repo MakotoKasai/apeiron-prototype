@@ -75,7 +75,7 @@ public partial class PhotoScreen : UserControl
 
     internal void Show(EnlargedState state) => View.Show(state);
 
-    private void ShowName() => PhotoName.Text = Selected?.FileName ?? "";
+    private void ShowName() => PhotoName.Text = Selected?.DisplayName ?? "";
 
     internal void Widen(bool wide)
     {

@@ -28,9 +28,9 @@ public class ImeClauseTests
         Assert.Equal(new Composition(text, start, length, has), Composition.From(text, attributes));
 
     [AvaloniaTheory]
-    [InlineData("写真 B", 1.0)]
+    [InlineData("sample-b", 1.0)]
     [InlineData("ノート", 1.0)]
-    [InlineData("写真 B", 1.5)]
+    [InlineData("sample-b", 1.5)]
     public void 操作中の文節だけを濃い青で示し_移動と折り返しに追い_終われば消える(string title, double scale)
     {
         using var area = new TestArea();

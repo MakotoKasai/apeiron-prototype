@@ -182,14 +182,13 @@ public partial class MainWindow : Window
         }
 
         var entries = new List<Entry>();
-        foreach (var (photo, number) in contents.Photos.Select((p, i) => (p, i)))
+        foreach (var photo in contents.Photos)
         {
-            var title = number < 26 ? $"写真 {(char)('A' + number)}" : $"写真 {number + 1}";
             var memos = photo.Id is null ? [] : memosOf(photo.Id);
             if (memos.Count == 0)
-                entries.Add(new Entry(title, $"{photo.FileName}・メモなし", photo, null));
-            entries.AddRange(memos.Select((memo, i) => new Entry(title,
-                $"{photo.FileName}・メモ{(memos.Count > 1 ? $" {i + 1}/{memos.Count}" : "あり")}",
+                entries.Add(new Entry(photo.DisplayName, "メモなし", photo, null));
+            entries.AddRange(memos.Select((memo, i) => new Entry(photo.DisplayName,
+                $"メモ{(memos.Count > 1 ? $" {i + 1}/{memos.Count}" : "あり")}",
                 photo, memo)));
         }
         entries.AddRange(contents.Notes.Select(n => new Entry("ノート", n.Name, null, n)));

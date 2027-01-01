@@ -82,10 +82,10 @@ public class WindowTests
     {
         using var screen = new Screen();
         Assert.Equal("窓のひかり\n", screen.Editor.Text);
-        screen.Select("写真 B");
+        screen.Select("sample-b");
         Assert.Equal("構図を変える\n", screen.Editor.Text);
         Assert.Equal("構図を変える", screen.Find<SelectableTextBlock>("Original").Text);
-        screen.Select("写真 C");
+        screen.Select("sample-c");
         Assert.Equal("", screen.Editor.Text);
         Assert.True(screen.Editor.IsReadOnly);
         Assert.False(screen.Find<StackPanel>("OriginalPanel").IsVisible);
@@ -103,7 +103,7 @@ public class WindowTests
     public void 入力して保存し_開き直すと一致する()
     {
         using var screen = new Screen();
-        screen.Select("写真 B");
+        screen.Select("sample-b");
         screen.Type("窓の光");
         screen.Window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None); // 確定後の改行
         screen.Type("保留");
@@ -126,17 +126,17 @@ public class WindowTests
     public void 編集欄の左右キーでは写真が切り替わらない()
     {
         using var screen = new Screen();
-        screen.Select("写真 B");
+        screen.Select("sample-b");
         screen.Editor.Focus();
         foreach (var key in new[] { PhysicalKey.ArrowRight, PhysicalKey.ArrowLeft })
             screen.Window.KeyPressQwerty(key, RawInputModifiers.None);
         Screen.Settle();
-        Assert.Equal("写真 B", screen.Selected!.Title);
+        Assert.Equal("sample-b", screen.Selected!.Title);
     }
 
     [AvaloniaTheory]
-    [InlineData("写真 B", "ノート", "sample.md")]
-    [InlineData("ノート", "写真 B", "")]
+    [InlineData("sample-b", "ノート", "sample.md")]
+    [InlineData("ノート", "sample-b", "")]
     public void 未保存の切り替えでキャンセル_破棄_保存を選べる(string from, string to, string detail)
     {
         using var screen = new Screen();
@@ -165,7 +165,7 @@ public class WindowTests
     }
 
     [AvaloniaTheory]
-    [InlineData("写真 B")]
+    [InlineData("sample-b")]
     [InlineData("ノート")]
     public void 閉じるときも確認し_保存に失敗したら閉じない(string title)
     {
@@ -199,7 +199,7 @@ public class WindowTests
     }
 
     [AvaloniaTheory]
-    [InlineData("写真 B", $"memos/{TestArea.MemoB}")]
+    [InlineData("sample-b", $"memos/{TestArea.MemoB}")]
     [InlineData("ノート", "notes/sample.md")]
     public void 競合したら保存先を知らせ_外部の変更を読み直す(string title, string path)
     {
@@ -221,13 +221,13 @@ public class WindowTests
     public void 離れるときの保存が競合したら_知らせてから切り替える()
     {
         using var screen = new Screen();
-        screen.Select("写真 B");
+        screen.Select("sample-b");
         screen.Type("アプリの編集");
         File.AppendAllText(screen.Area.PathOf($"memos/{TestArea.MemoB}"), "外部\n");
         screen.Answers.Enqueue(LeaveChoice.Save);
-        screen.Select("写真 A");
+        screen.Select("sample-a");
         Assert.Contains(".conflict-1.md", Assert.Single(screen.Notices));
-        Assert.Equal("写真 A", screen.Selected!.Title);
+        Assert.Equal("sample-a", screen.Selected!.Title);
         Assert.Equal("窓のひかり\n", screen.Editor.Text);
     }
 
@@ -238,12 +238,12 @@ public class WindowTests
         {
             if (at == SavePoint.WritingConflict) throw new IOException("disk full");
         });
-        screen.Select("写真 B");
+        screen.Select("sample-b");
         screen.Type("アプリの編集");
         File.AppendAllText(screen.Area.PathOf($"memos/{TestArea.MemoB}"), "外部\n");
         screen.Answers.Enqueue(LeaveChoice.Save);
-        screen.Select("写真 A");
-        Assert.Equal("写真 B", screen.Selected!.Title);
+        screen.Select("sample-a");
+        Assert.Equal("sample-b", screen.Selected!.Title);
         Assert.EndsWith("アプリの編集", screen.Editor.Text);
         Assert.Contains("未保存", screen.Find<TextBlock>("DirtyState").Text);
     }
