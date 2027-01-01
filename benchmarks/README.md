@@ -13,7 +13,7 @@ py benchmarks/summarize.py benchmarks/sample/trials-synthetic.csv
 # 実測を集計して保存する（local は Git の対象外。既にある名前には上書きしない）
 py benchmarks/summarize.py local/avalonia.csv local/tauri.csv --out local/summary.csv
 
-# 3 回の再表示をまとめ、全試行で集計する
+# 3 回の再表示をまとめ、全試行で集計する（応答目標の判定にはこちらを使う）
 py benchmarks/summarize.py local/avalonia.csv --pool-runs --out local/summary-pooled.csv
 
 # 計測の前に、両候補が取り出した JPEG が同じかを照合する
