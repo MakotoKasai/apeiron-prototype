@@ -31,7 +31,7 @@ dotnet tests/Apeiron.Tests/bin/Release/net10.0/Apeiron.Tests.dll
 py avalonia/scripts/package.py
 ~~~
 
-`local/avalonia-dist/` に ZIP ができます。変更をコミットしていないと中止します。通信の観察（[observe.ps1](scripts/observe.ps1)）は GitHub Actions の Windows だけで動かします。
+`local/avalonia-dist/` に ZIP ができます。変更をコミットしていないと中止します。受け取った ZIP の中身は、`py avalonia/scripts/inspect_package.py <ZIP> <作り直した ZIP>` で、NuGet の部品と作り直したものに照合できます。通信の観察（[observe.ps1](scripts/observe.ps1)）は GitHub Actions の Windows だけで動かします。
 
 ## 読む順番
 
