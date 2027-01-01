@@ -12,7 +12,10 @@ public sealed record RecordFile(RecordKind Kind, string Name)
     public string RelativePath => $"{Folder}/{Name}";
 }
 
-public sealed record Photo(string FileName, string Path, string? Id)
+/// <summary>
+/// 写真のファイル。大きさと更新日時（UTC の刻み）も比べるので、同じ場所で差し替えられた写真は別の写真になる。
+/// </summary>
+public sealed record Photo(string FileName, string Path, long Size, long Modified, string? Id)
 {
     /// <summary>画面に出す名前。拡張子を除いたファイル名。</summary>
     public string DisplayName => IOPath.GetFileNameWithoutExtension(FileName);
@@ -233,7 +236,8 @@ public sealed class Workspace
         {
             foreach (var file in new DirectoryInfo(PhotoFolder).EnumerateFiles())
                 if (sample ? file.Name.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase) : IsRaw(file.Name))
-                    photos.Add(new Photo(file.Name, file.FullName, ids.GetValueOrDefault((file.Name, file.Length))));
+                    photos.Add(new Photo(file.Name, file.FullName, file.Length, file.LastWriteTimeUtc.Ticks,
+                        ids.GetValueOrDefault((file.Name, file.Length))));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {

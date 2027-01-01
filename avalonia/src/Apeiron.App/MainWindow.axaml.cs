@@ -43,6 +43,9 @@ public partial class MainWindow : Window
     /// <summary>試験で、写真を読む前に遅れや失敗を割り込ませる。別のスレッドから呼ぶ。通常は null。</summary>
     internal Action<Photo>? BeforePhotoLoad { get; init; }
 
+    /// <summary>試験で、読み終えた画像が画面に届くのを遅らせる。別のスレッドから呼ぶ。通常は null。</summary>
+    internal Action<Photo>? AfterPhotoLoad { get; init; }
+
     /// <summary>試験で、フォルダを選ぶ画面の代わりに答える。</summary>
     internal Func<Task<string?>> PickFolder { get; init; }
 
@@ -154,7 +157,7 @@ public partial class MainWindow : Window
         }
         _current = null;
         Session = null;
-        ReloadEntries(selectFirst: true);
+        ReloadEntries(selectFirst: true, reopened: true);
         if (_current is null) Load(new Entry("", "", null, null));
         SetScreen(photos: true);
         ShowState(_photos.Count == 0 ? "このフォルダの直下に RAW（.arw）がありません" : "");
@@ -163,7 +166,8 @@ public partial class MainWindow : Window
     // ---- 一覧 ----
 
     /// <summary>正本を読み直し、索引と一覧を作り直す。編集中の内容には触れない。</summary>
-    private void ReloadEntries(bool selectFirst = false)
+    /// <param name="reopened">作者がフォルダを開き直した。変わっていない写真も、一覧の画像を読み直す。</param>
+    private void ReloadEntries(bool selectFirst = false, bool reopened = false)
     {
         var contents = _workspace!.Scan();
         var warnings = contents.Warnings.ToList();
@@ -196,18 +200,22 @@ public partial class MainWindow : Window
         _loading = true;
         Entries.ItemsSource = entries;
         Entries.SelectedItem = _current = entries.FirstOrDefault(
-            e => _current is not null && e.Photo == _current.Photo && e.Record == _current.Record);
+            e => _current is not null && IsSame(e, _current));
         _loading = false;
         Warnings.Text = string.Join("\n", warnings);
         WarningPanel.IsVisible = warnings.Count > 0;
-        if (Photos.Thumbnails is null || !_photos.SequenceEqual(contents.Photos))
+        if (reopened || Photos.Thumbnails is null || !_photos.SequenceEqual(contents.Photos))
         {
             _photos = contents.Photos;
             Photos.SetPhotos(_photos, LoadPhoto, () => _enlarged.IsBusy);
+            _enlarged.ForgetFailures();
             SelectEnlarged();
         }
         if (selectFirst && entries.Count > 0) Entries.SelectedIndex = 0;
     }
+
+    /// <summary>同じ行かどうか。写真は場所だけで比べ、差し替えられても同じ行とみなす。</summary>
+    private static bool IsSame(Entry a, Entry b) => a.Photo?.Path == b.Photo?.Path && a.Record == b.Record;
 
     private async Task SwitchAsync()
     {
@@ -216,7 +224,7 @@ public partial class MainWindow : Window
         Select(_current);
         if (!await CanLeaveAsync()) return;
         next = ((IEnumerable<Entry>)Entries.ItemsSource!).FirstOrDefault(
-            e => e.Photo == next.Photo && e.Record == next.Record) ?? next;
+            e => IsSame(e, next)) ?? next;
         Select(next);
         Load(next);
     }
@@ -272,7 +280,9 @@ public partial class MainWindow : Window
     private DecodedPhoto LoadPhoto(Photo photo, int? width)
     {
         BeforePhotoLoad?.Invoke(photo);
-        return PhotoLoader.Decode(_photoFiles!.Read(photo), width);
+        var image = PhotoLoader.Decode(_photoFiles!.Read(photo), width);
+        AfterPhotoLoad?.Invoke(photo);
+        return image;
     }
 
     private void ShowPosition() => PhotoPosition.Text = !Photos.IsVisible ? "" : Photos.Position

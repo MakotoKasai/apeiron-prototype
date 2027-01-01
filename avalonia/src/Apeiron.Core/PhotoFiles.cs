@@ -80,8 +80,7 @@ public sealed class PhotoFiles
                         throw new IOException("キャッシュの置き場所がリンクです");
                     var path = PathOf(preview.Hash);
                     Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                    File.WriteAllBytes(path + ".tmp", data);
-                    File.Move(path + ".tmp", path, overwrite: true);
+                    WriteNew(path, data);
                 }
                 _index.WritePreview(preview);
                 _known[preview.Path] = preview;
@@ -90,6 +89,34 @@ public sealed class PhotoFiles
             {
                 CacheFailed = true;
             }
+        }
+    }
+
+    /// <summary>
+    /// 一時ファイルに書き終えてから名前を付ける。一時ファイルが既にあれば、リンクでも通常のファイルでも、
+    /// たどらず、上書きも削除もせずに失敗する。
+    /// </summary>
+    private void WriteNew(string path, byte[] data)
+    {
+        var temp = path + ".tmp";
+        // Windows の新規作成はリンク先がないリンクをたどるので、作る前にも確かめる
+        if (PathGuard.HasLink(_workspace.Root, $"{Folder}/{Path.GetFileName(temp)}"))
+            throw new IOException("キャッシュの一時ファイルがリンクです");
+        using (var file = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+        {
+            try { file.Write(data); }
+            catch
+            {
+                file.Dispose();
+                File.Delete(temp); // ここで作ったものだけを片付ける
+                throw;
+            }
+        }
+        try { File.Move(temp, path, overwrite: true); }
+        catch
+        {
+            File.Delete(temp);
+            throw;
         }
     }
 

@@ -147,6 +147,56 @@ public class PhotoTests
         Assert.Empty(outside.Snapshot());
     }
 
+    [Theory]
+    [InlineData("通常のファイル")]
+    [InlineData("リンク")]
+    [InlineData("リンク先のないリンク")]
+    public void 控えの一時ファイルが既にあれば_たどらず上書きせず_表示は続ける(string kind)
+    {
+        using var area = new TestArea();
+        using var folder = new RawFolder();
+        using var outside = new RawFolder();
+        var large = Large(area);
+        folder.Add("A.ARW", FakeArw.Build(large, 6));
+        var photo = Assert.Single(Open(area, folder).Scan().Photos);
+        Directory.CreateDirectory(area.PathOf(".apeiron/cache"));
+        var temp = area.PathOf($".apeiron/cache/{Convert.ToHexStringLower(SHA256.HashData(large))}.jpg.tmp");
+        outside.Add("keep.txt", [1, 2, 3]);
+        if (kind == "通常のファイル") File.WriteAllBytes(temp, [4, 5, 6]);
+        else
+        {
+            try
+            {
+                File.CreateSymbolicLink(temp, Path.Combine(outside.Path, kind == "リンク" ? "keep.txt" : "none.txt"));
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                Assert.Skip("リンクを作る権限がない環境");
+            }
+        }
+        var before = outside.Snapshot();
+
+        foreach (var _ in new[] { 1, 2 }) // 次に開いたときも同じ
+        {
+            var files = new PhotoFiles(area.Open());
+            var read = files.Read(photo);
+            Assert.Equal(large, read.Data);
+            Assert.Equal(6, read.Orientation);
+            Assert.Equal(before, outside.Snapshot());
+            Assert.True(files.CacheFailed);
+        }
+        Assert.Equal([Path.GetFileName(temp)], area.Names(".apeiron/cache"));
+        if (kind == "通常のファイル") Assert.Equal([4, 5, 6], File.ReadAllBytes(temp));
+        else Assert.NotNull(new FileInfo(temp).LinkTarget);
+
+        // 邪魔をしていたものがなくなれば、控えを作って次から使う
+        File.Delete(temp);
+        var again = new PhotoFiles(area.Open());
+        Assert.Equal(large, again.Read(photo).Data);
+        Assert.False(again.CacheFailed);
+        Assert.Equal([Path.GetFileNameWithoutExtension(temp)], area.Names(".apeiron/cache"));
+    }
+
     // ---- フォルダ ----
 
     private static Workspace Open(TestArea area, RawFolder folder)
@@ -208,7 +258,7 @@ public class PhotoTests
         public int MostHeld { get; private set; }
         public Queue<LeaveChoice> Answers { get; } = new();
 
-        public Screen(int count, Action<Photo>? before = null, int? broken = null)
+        public Screen(int count, Action<Photo>? before = null, int? broken = null, Action<Photo>? after = null)
         {
             byte[][] images = [Large(Area), Large(Area, "sample-b.jpg"), Large(Area, "sample-c.jpg")];
             for (var i = 0; i < count; i++)
@@ -219,6 +269,7 @@ public class PhotoTests
             Window = new MainWindow
             {
                 BeforePhotoLoad = photo => { Loads.Enqueue(photo.FileName); before?.Invoke(photo); },
+                AfterPhotoLoad = after is null ? null : photo => { if (photo.FileName.EndsWith(".ARW")) after(photo); },
                 PickFolder = () => Task.FromResult<string?>(Raw.Path),
                 AskLeave = _ => Task.FromResult(Answers.Dequeue()),
             };
@@ -361,6 +412,76 @@ public class PhotoTests
         await screen.Until(() => screen.Photos.Thumbnails!.Done == 5, "一覧の読み込み");
         Assert.Equal([false, true, false, false, false],
             screen.Photos.Thumbnails!.Tiles.Select(t => t.State == "表示できません"));
+    }
+
+    private static void Replace(Screen screen, string name, byte[] data)
+    {
+        screen.Raw.Add(name, data);
+        File.SetLastWriteTimeUtc(Path.Combine(screen.Raw.Path, name), DateTime.UtcNow.AddMinutes(1));
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task 同じフォルダを開き直すと_差し替えた写真を一覧でも拡大でも読み直す(bool wasBroken)
+    {
+        using var screen = new Screen(3, broken: wasBroken ? 0 : null);
+        await screen.OpenRaw();
+        await screen.Until(() => screen.Photos.Thumbnails!.Done == 3 && screen.Window.Enlarged.Held >= (wasBroken ? 2 : 3)
+            && !screen.Window.Enlarged.IsBusy, "最初の読み込み");
+        // 選んでいる写真と、先に読んである次の写真を差し替える
+        foreach (var name in new[] { "0000.ARW", "0001.ARW" })
+            Replace(screen, name, FakeArw.Build(Large(screen.Area, "sample-c.jpg"), 8));
+        screen.Loads.Clear();
+        await screen.OpenRaw();
+        await screen.Shown(0);
+        await screen.Until(() => screen.Photos.Thumbnails!.Done == 3, "開き直した一覧");
+        Assert.Equal(270, screen.View.Image.Degrees);
+        Assert.Equal([270, 270, 270], screen.Photos.Thumbnails!.Tiles.Select(t => t.Degrees));
+        Assert.All(screen.Photos.Thumbnails.Tiles, t => Assert.NotNull(t.Image));
+        screen.Press(PhysicalKey.ArrowRight);
+        await screen.Shown(1);
+        Assert.Equal(270, screen.View.Image.Degrees);
+        Assert.Equal(2, screen.Loads.Count(n => n == "0001.ARW")); // 一覧と拡大で 1 回ずつ
+    }
+
+    [AvaloniaFact]
+    public async Task 差し替え前の読み込みが遅れて終わっても_新しい写真のままにする()
+    {
+        using var gate = new ManualResetEventSlim();
+        var old = 0;
+        // 最初の読み込みだけを、差し替え前の中身を読み終えた所で止める
+        using var screen = new Screen(1, after: _ => { if (Interlocked.Increment(ref old) == 1) gate.Wait(); });
+        await screen.OpenRaw();
+        await screen.Until(() => Volatile.Read(ref old) >= 1, "差し替え前の読み込み");
+        Replace(screen, "0000.ARW", FakeArw.Build(Large(screen.Area, "sample-c.jpg"), 8));
+        await screen.OpenRaw();
+        await screen.Shown(0);
+        await screen.Until(() => screen.Photos.Thumbnails!.Done == 1, "開き直した一覧");
+        var shown = screen.View.Image.Source;
+        gate.Set();
+        await screen.Until(() => screen.Window.Enlarged.Held == 1, "遅れた読み込みの終わり");
+        Assert.Same(shown, screen.View.Image.Source);
+        Assert.Equal(270, screen.View.Image.Degrees);
+        Assert.Equal(270, screen.Photos.Thumbnails!.Tiles[0].Degrees);
+    }
+
+    [AvaloniaFact]
+    public async Task 読めなかった写真は_変わっていなくても開き直せば読み直す()
+    {
+        var fail = true;
+        using var screen = new Screen(1, p =>
+        {
+            if (Volatile.Read(ref fail) && p.FileName == "0000.ARW") throw new IOException("読めない");
+        });
+        await screen.OpenRaw();
+        await screen.Until(() => screen.View.Text.Contains("表示できません")
+            && screen.Photos.Thumbnails!.Done == 1, "エラーの表示");
+        Volatile.Write(ref fail, false);
+        await screen.OpenRaw();
+        await screen.Shown(0);
+        await screen.Until(() => screen.Photos.Thumbnails!.Done == 1, "開き直した一覧");
+        Assert.Equal("", screen.Photos.Thumbnails!.Tiles[0].State);
     }
 
     [AvaloniaFact]

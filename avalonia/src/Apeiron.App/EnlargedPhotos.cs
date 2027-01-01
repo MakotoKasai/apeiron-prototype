@@ -47,6 +47,9 @@ internal sealed class EnlargedPhotos(Func<Photo, DecodedPhoto> load) : IDisposab
         foreach (var (_, image) in unused) image.Dispose();
     }
 
+    /// <summary>読めなかった写真を、次に選んだときに読み直せるようにする。</summary>
+    public void ForgetFailures() => _failed.Clear();
+
     private void Pump()
     {
         foreach (var photo in _wanted)
