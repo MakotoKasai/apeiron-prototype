@@ -121,14 +121,33 @@ public static class SafeFile
     /// </summary>
     private static void PutBack(string kept, string path, byte[] updated)
     {
-        if (!IsSame(path, updated))
+        // ここも名前の付け替えだけで行う。相手が書き込み中でも、そのファイルごと元の場所へ戻せる。
+        // 途中で止まったときの状態は置き換えの途中と同じになり、次に開くときに戻る。
+        var ours = path + ".tmp";
+        if (!IsSame(path, updated) || !TryMove(path, ours))
         {
             Publish(kept, path); // 元の場所には、より新しい外部の変更か削除がある
             return;
         }
-        var ours = Retry(() => Swap(kept, path));
-        if (ours is null) Publish(kept, path);
-        else if (!DeleteIfSame(ours, updated)) Publish(ours, path);
+        if (!TryMove(kept, path)) Publish(kept, path);
+        if (!DeleteIfSame(ours, updated)) Publish(ours, path);
+    }
+
+    /// <summary>上書きせずに名前を変える。元がないか、先に同じ名前が作られていたら false を返す。</summary>
+    private static bool TryMove(string from, string to)
+    {
+        try
+        {
+            return Retry(() =>
+            {
+                File.Move(from, to, overwrite: false);
+                return true;
+            });
+        }
+        catch (IOException) when (!Path.Exists(from) || Path.Exists(to))
+        {
+            return false;
+        }
     }
 
     /// <summary>
@@ -197,7 +216,9 @@ public static class SafeFile
     private static string Publish(string temp, string path)
     {
         var folder = Path.GetDirectoryName(path)!;
+        var original = Path.GetFileName(path);
         var name = Path.GetFileName(temp)[..^4];
+        if (name == original) name = ConflictNames.Next(original, UsedNames(folder));
         for (var attempt = 0; attempt < MaxConflictNumber; attempt++)
         {
             var target = Path.Combine(folder, name);
@@ -213,7 +234,7 @@ public static class SafeFile
             catch (IOException) when (Path.Exists(target))
             {
                 // 確定する直前に同じ名前が使われた。書き終えた一時ファイルのまま次の番号を探す。
-                name = ConflictNames.Next(Path.GetFileName(path), NamesIn(folder));
+                name = ConflictNames.Next(original, NamesIn(folder));
             }
         }
         throw new IOException("競合ファイルの空き番号が見つかりません");

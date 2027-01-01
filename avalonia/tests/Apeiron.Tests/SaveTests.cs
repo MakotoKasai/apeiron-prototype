@@ -261,7 +261,7 @@ public class SaveTests(ITestOutputHelper output)
         }) { Text = "編集\n" };
         var status = session.Save().Status;
         using (writer) writer!.Write(external);
-        Assert.Equal(SaveStatus.Conflict, status);
+        Assert.True(status == SaveStatus.Conflict, $"{status} {string.Join(" ", area.Names(file.Folder))}");
         Assert.Equal(external, File.ReadAllBytes(path));
         Assert.EndsWith("編集\n", area.Text($"{Stem(file)}.conflict-1.md"));
         Assert.DoesNotContain(area.Names(file.Folder), n => n.EndsWith(".tmp"));
