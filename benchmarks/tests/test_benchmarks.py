@@ -180,6 +180,31 @@ class PlanTest(unittest.TestCase):
             ("B01", "internal"): 8, ("B02", "internal"): 8, ("B03", "internal"): 14,
             ("B03", "video"): 1, ("B04", "internal"): 12, ("B05", "internal"): 3})
 
+    def test_scenario_wildcard_is_rejected(self):
+        bad = make_sample.PLAN.replace("app,B04", "app,*", 1)
+        line = make_sample.PLAN[:make_sample.PLAN.index("app,B04")].count("\n") + 1
+        with self.assertRaisesRegex(
+                summarize.LogError, rf"{line} 行目: scenario .*B01 / B02 / B03 / B04 / B05"):
+            summarize.read_plan(bad)
+        with tempfile.TemporaryDirectory() as folder:
+            log_file, plan_file, out = (Path(folder) / n for n in ("log.csv", "plan.csv", "out.csv"))
+            log_file.write_text(LOG, encoding="utf-8")
+            plan_file.write_text(bad, encoding="utf-8")
+            code, text = run(summarize, log_file, "--plan", plan_file, "--out", out)
+            self.assertEqual(code, 2)
+            self.assertIn("scenario", text)
+            self.assertNotIn("candidate,commit", text)
+            self.assertFalse(out.exists())
+
+    def test_other_columns_accept_wildcard(self):
+        header = ",".join(summarize.PLAN_COLUMNS)
+        stars = ",".join("B04" if c == "scenario" else "*" for c in summarize.PLAN_KEYS)
+        plan = summarize.read_plan(f"{header}\n{stars},3,20\n")
+        rows = self.rows((1, 2, 3))
+        found = summarize.summarize(rows, plan, pool_runs=True)
+        self.assertEqual([r["target"] for r in found], ["met"])
+        self.assertEqual(summarize.unrecorded(rows, plan), [])
+
     def test_rejects_broken_plan(self):
         text = summarize.DEFAULT_PLAN.read_text(encoding="utf-8")
         for bad in ("", text.replace("app,B01", "other,B01"), text.replace(",3,20", ",0,20"),

@@ -166,6 +166,10 @@ def read_plan(text: str) -> list[dict[str, str]]:
             raise LogError(f"{where}: 列の数が違います")
         for column in PLAN_KEYS:
             value = row[column]
+            if column == "scenario" and value not in METRICS:
+                # 計測点が決まらないため、この列だけは * も使えない
+                raise LogError(f"{where}: scenario は {' / '.join(METRICS)} の"
+                               "どれかを指定してください（* は使えません）")
             if value == "*" or (column == "candidate" and value == "app"):
                 continue
             if value not in CHOICES[column] if column in CHOICES else \
