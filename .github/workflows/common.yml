@@ -36,7 +36,7 @@ jobs:
             python shared/test-data/testdata.py search-db
             python shared/test-data/testdata.py verify
           }
-          python benchmarks/summarize.py benchmarks/sample/trials-synthetic.csv
+          python benchmarks/summarize.py benchmarks/sample/trials-synthetic.csv --plan benchmarks/sample/plan-synthetic.csv
           python shared/test-data/testdata.py clean
           python shared/test-data/testdata.py clean --yes
           if (Test-Path work) { throw "work が残っています" }

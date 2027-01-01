@@ -8,17 +8,30 @@
 
 ~~~powershell
 # 架空のログを集計して表示する
-py benchmarks/summarize.py benchmarks/sample/trials-synthetic.csv
+py benchmarks/summarize.py benchmarks/sample/trials-synthetic.csv --plan benchmarks/sample/plan-synthetic.csv
 
 # 実測を集計して保存する（local は Git の対象外。既にある名前には上書きしない）
-py benchmarks/summarize.py local/avalonia.csv local/tauri.csv --out local/summary.csv
+py benchmarks/summarize.py local/avalonia.csv local/tauri.csv --photos 150 --out local/summary.csv
 
 # 3 回の再表示をまとめ、全試行で集計する（応答目標の判定にはこちらを使う）
-py benchmarks/summarize.py local/avalonia.csv --pool-runs --out local/summary-pooled.csv
+py benchmarks/summarize.py local/avalonia.csv local/tauri.csv --photos 150 --pool-runs --out local/summary-pooled.csv
 
 # 計測の前に、両候補が取り出した JPEG が同じかを照合する
 py benchmarks/compare_extracts.py local/avalonia-extract.csv local/tauri-extract.csv
 ~~~
+
+`--photos` には、測定に使った写真の枚数を指定します。B03 の予定回数（枚数 − 1）の照合に使います。
+
+## 測定計画との照合
+
+[plan.csv](plan.csv) に、条件ごとに何回測るか（`runs`）と、1 回あたりの試行数（`trials`）を書いてあります。[実機測定票](../docs/measurement-sheet.md)と同じ内容です。集計では、計測ログを必ずこの計画と照らします。
+
+- 計画にない条件、計画を超える `run`、計画と違う `planned_trials` があれば、集計せずに止まります。条件の書き間違いを見つけるためです。
+- `--pool-runs` でまとめるとき、計画にあって記録のない `run` は、その回の全試行を `missing` に数えます。例えば 20 入力 × 3 回のうち run 2 がなければ、`missing` は 20、`missing_runs` は `2`、`target` は `incomplete` です。
+- 初回測定や録画のように 1 回だけの条件では、1 回で足ります。`--pool-runs` を付けない集計では、`run` ごとにその回だけで判定します。
+- 記録がまったくない条件は行にできないため、画面に「注意」として一覧にします。
+
+計画の `*` は指定なし、`app` は 2 つの候補、`photos-1` は写真の枚数 − 1 です。別の計画を使うときは `--plan` で指定します。
 
 ## 計測ログの列
 
@@ -73,8 +86,8 @@ py benchmarks/compare_extracts.py local/avalonia-extract.csv local/tauri-extract
 - **中央値**　件数が偶数なら、中央の 2 つの平均です。
 - **95 パーセンタイル**　小さい順に並べた `ceil(0.95 × 有効件数)` 番目です。20 件中 1 件だけ 101 ms なら 100 ms、2 件なら 101 ms になります。
 - **録画**　`コマ数 × 1000 ÷ fps` で ms に直します。アプリ内の計測とは混ぜません。
-- **件数**　`attempts` は記録した回数、`valid` は時間が取れた回数、`failed` は失敗、`undrawn` は未描画、`missing` は予定に対して足りない回数です。未描画と失敗を 0 ms にはしません。有効な件数が 0 なら、時間は空になります。
-- `runs` はまとめた `run` の数です。測るはずだった `run` が丸ごとない場合は、ここを測定票と照らします。
+- **件数**　`attempts` は記録した回数、`valid` は時間が取れた回数、`failed` は失敗、`undrawn` は未描画、`missing` は計画に対して足りない回数です。未描画と失敗を 0 ms にはしません。有効な件数が 0 なら、時間は空になります。
+- `runs` は記録のある `run` の数、`planned_runs` は計画の数、`missing_runs` は記録のない `run` の番号です。
 
 `target` は応答目標との比較で、B03 の `photo_drawn` と B04 の `text_drawn` だけに入ります。採用の必須条件の合否や点数ではありません。
 
@@ -91,4 +104,4 @@ py benchmarks/compare_extracts.py local/avalonia-extract.csv local/tauri-extract
 
 ## 架空のログを作り直す
 
-条件は [make_sample.py](make_sample.py) にあります。`py benchmarks/make_sample.py` で `sample/` の 3 ファイルを作り直します。
+条件は [make_sample.py](make_sample.py) にあります。`py benchmarks/make_sample.py` で `sample/` の 4 ファイルを作り直します。

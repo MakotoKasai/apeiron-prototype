@@ -26,8 +26,16 @@ SPEC_COLUMNS = (
     "prefetch", "cache_limit", "input_mode", "repeat_ms", "attempts", "valid", "failed",
     "median_ms", "p95_ms")
 OUTPUT_COLUMNS = SPEC_COLUMNS + (
-    "undrawn", "missing", "runs", "target") + tuple(
+    "undrawn", "missing", "runs", "planned_runs", "missing_runs", "target") + tuple(
         c for c in CONDITIONS if c not in SPEC_COLUMNS)
+
+# 測定計画（plan.csv）の列。runs と trials 以外は、計測ログの条件と照合する。
+PLAN_KEYS = (
+    "candidate", "scenario", "method", "drive", "phase", "prefetch", "cache_limit",
+    "input_mode", "repeat_ms", "input_kind", "image_loading")
+PLAN_COLUMNS = PLAN_KEYS + ("runs", "trials")
+DEFAULT_PLAN = Path(__file__).parent / "plan.csv"
+PHOTO_TRIALS = "photos-1"  # 写真を先頭から最後まで送る回数
 
 METRICS = {
     "B01": ("first_response", "init_done"),
@@ -147,6 +155,69 @@ def read_log(text: str) -> list[dict]:
     return rows
 
 
+def read_plan(text: str) -> list[dict[str, str]]:
+    reader = csv.DictReader(io.StringIO(text))
+    if tuple(reader.fieldnames or ()) != PLAN_COLUMNS:
+        raise LogError("測定計画の列名か並び順が、決めた形式と違います")
+    plan = []
+    for row in reader:
+        where = f"測定計画の {reader.line_num} 行目"
+        if None in row or None in row.values():
+            raise LogError(f"{where}: 列の数が違います")
+        for column in PLAN_KEYS:
+            value = row[column]
+            if value == "*" or (column == "candidate" and value == "app"):
+                continue
+            if value not in CHOICES[column] if column in CHOICES else \
+                    not re.fullmatch(PATTERNS[column], value):
+                raise LogError(f"{where}: {column} の書き方が正しくありません")
+        if not re.fullmatch(PATTERNS["run"], row["runs"]) or not (
+                row["trials"] == PHOTO_TRIALS
+                or re.fullmatch(PATTERNS["planned_trials"], row["trials"])):
+            raise LogError(f"{where}: runs か trials の書き方が正しくありません")
+        plan.append(row)
+    return plan
+
+
+def _in_plan(row: dict, item: dict[str, str]) -> bool:
+    """計測ログの 1 行が計画の条件に当たるか。* は指定なし、app は 2 つの候補を表す。"""
+    return all(
+        item[c] == "*" or item[c] == row[c]
+        or (c == "candidate" and item[c] == "app" and row[c] != "photo-mechanic")
+        for c in PLAN_KEYS)
+
+
+def _planned(row: dict, plan: list[dict[str, str]], photos: int | None) -> tuple[int, int]:
+    """その条件で予定した run の数と、run 1 回あたりの試行数。"""
+    found = [item for item in plan if _in_plan(row, item)]
+    condition = " ".join(f"{c}={row[c]}" for c in PLAN_KEYS)
+    if len(found) != 1:
+        problem = "ありません" if not found else "複数あります"
+        raise LogError(f"測定計画に当てはまる条件が{problem}: {condition}")
+    runs, trials = int(found[0]["runs"]), found[0]["trials"]
+    if trials == PHOTO_TRIALS:
+        if photos is None:
+            raise LogError("写真の枚数が必要です。--photos に測定した枚数を指定してください")
+        return runs, photos - 1
+    return runs, int(trials)
+
+
+def unrecorded(rows: list[dict], plan: list[dict[str, str]]) -> list[str]:
+    """ログにある候補について、計画にあって 1 件も記録がない条件を返す。"""
+    result = []
+    for candidate in sorted({r["candidate"] for r in rows}):
+        for item in plan:
+            # 候補の指定だけを先に比べ、対象外の候補の行は飛ばす
+            if not _in_plan({**item, "candidate": candidate}, item):
+                continue
+            for metric in METRICS[item["scenario"]]:
+                if not any(r["candidate"] == candidate and r["metric"] == metric
+                           and _in_plan(r, item) for r in rows):
+                    values = " ".join(f"{c}={item[c]}" for c in PLAN_KEYS[1:] if item[c] != "*")
+                    result.append(f"{candidate} {metric} {values}")
+    return result
+
+
 def median(values: list[Decimal]) -> Decimal:
     ordered, middle = sorted(values), len(values) // 2
     if len(ordered) % 2:
@@ -182,7 +253,9 @@ def _format(value: Decimal | None) -> str:
     return text.rstrip("0").rstrip(".")
 
 
-def summarize(rows: list[dict], pool_runs: bool = False) -> list[dict[str, str]]:
+def summarize(rows: list[dict], plan: list[dict[str, str]], photos: int | None = None,
+              pool_runs: bool = False) -> list[dict[str, str]]:
+    """条件ごとに集計する。まとめる場合は、計画にあって記録のない run も不足に数える。"""
     keys = tuple(c for c in CONDITIONS if not (pool_runs and c == "run"))
     groups: dict[tuple, list[dict]] = defaultdict(list)
     for row in rows:
@@ -191,20 +264,28 @@ def summarize(rows: list[dict], pool_runs: bool = False) -> list[dict[str, str]]
     output = []
     for key in sorted(groups):
         group = groups[key]
-        planned: dict[str, str] = {}
+        planned_runs, planned_trials = _planned(group[0], plan, photos)
+        recorded = {int(row["run"]) for row in group}
+        if max(recorded) > planned_runs:
+            raise LogError(f"run {max(recorded)} は測定計画（{planned_runs} 回）にありません: "
+                           f"{group[0]['scenario']} {group[0]['candidate']}")
         for row in group:
-            if planned.setdefault(row["run"], row["planned_trials"]) != row["planned_trials"]:
-                raise LogError("同じ条件・同じ run の中で planned_trials が食い違っています")
+            if int(row["planned_trials"]) != planned_trials:
+                raise LogError(f"planned_trials が測定計画の {planned_trials} 回と違います: "
+                               f"{row['scenario']} {row['candidate']} run {row['run']}")
+        # run ごとの集計では、その run だけを対象にする
+        expected = set(range(1, planned_runs + 1)) if pool_runs else recorded
         values = [r["elapsed"] for r in group if r["elapsed"] is not None]
         undrawn = sum(r["status"] == "undrawn" for r in group)
         failed = sum(r["status"] == "failed" for r in group)
-        missing = sum(map(int, planned.values())) - len(group)
+        missing = len(expected) * planned_trials - len(group)
         mid = median(values) if values else None
         p95 = percentile95(values) if values else None
         output.append({
             **{c: group[0][c] for c in CONDITIONS},
             "run": "all" if pool_runs else group[0]["run"],
-            "runs": str(len(planned)),
+            "runs": str(len(recorded)), "planned_runs": str(len(expected)),
+            "missing_runs": " ".join(map(str, sorted(expected - recorded))),
             "attempts": str(len(group)), "valid": str(len(values)),
             "failed": str(failed), "undrawn": str(undrawn), "missing": str(missing),
             "median_ms": _format(mid), "p95_ms": _format(p95),
@@ -229,9 +310,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("logs", type=Path, nargs="+")
     parser.add_argument("--pool-runs", action="store_true",
                         help="同じ条件の run をまとめ、全試行で集計する")
+    parser.add_argument("--plan", type=Path, default=DEFAULT_PLAN,
+                        help="測定計画（既定は benchmarks/plan.csv）")
+    parser.add_argument("--photos", type=int, help="測定に使った写真の枚数。B03 で必要")
     parser.add_argument("--out", type=Path, help="保存先。既にあるファイルには上書きしない")
     args = parser.parse_args(argv)
     try:
+        if args.photos is not None and args.photos < 2:
+            raise LogError("--photos は 2 以上にしてください")
+        try:
+            plan = read_plan(args.plan.read_text(encoding="utf-8-sig"))
+        except UnicodeDecodeError:
+            raise LogError("測定計画の文字コードを UTF-8 にしてください") from None
         # 複数のログに分かれていても、重複した試行を見つけられるようにまとめて調べる
         merged: list[dict] = []
         seen: set[tuple] = set()
@@ -248,13 +338,23 @@ def main(argv: list[str] | None = None) -> int:
                     raise LogError(f"{number} 番目のログに、前のログと同じ試行があります")
                 seen.add(key)
             merged += rows
-        text = to_csv(summarize(merged, args.pool_runs))
+        summary = summarize(merged, plan, args.photos, args.pool_runs)
+        text = to_csv(summary)
         if args.out is None:
             sys.stdout.write(text)
         else:
             with args.out.open("x", encoding="utf-8", newline="") as file:
                 file.write(text)
             print("集計を保存しました")
+        # CSV に混ざらないよう、注意は標準エラーに出す
+        for row in summary:
+            if row["missing_runs"]:
+                print(f"注意: run {row['missing_runs']} の記録がありません: "
+                      f"{row['candidate']} {row['metric']} {row['drive']} {row['phase']} "
+                      f"input_kind={row['input_kind']} image_loading={row['image_loading']}",
+                      file=sys.stderr)
+        for condition in unrecorded(merged, plan):
+            print(f"注意: 計画にあって記録がありません: {condition}", file=sys.stderr)
         return 0
     except LogError as error:
         print(f"中止: {error}", file=sys.stderr)

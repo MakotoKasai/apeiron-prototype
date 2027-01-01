@@ -39,10 +39,27 @@ CASES: list[tuple[dict[str, str], int, list]] = [
     ({"input_mode": "hold", "repeat_ms": "33", "initial_delay_ms": "250"}, 3, [90, "undrawn", 110]),
     ({"drive": "hdd", "phase": "initial", "os_cache": "after_reboot"}, 2, [180, 220]),
     ({"candidate": "tauri"}, 4, [45, 65, 85, 120]),
+    # 計画は 3 回。run 2 が丸ごとない例（まとめると 20 回分の不足になる）
+    ({**TYPING, "input_kind": "committed", "image_loading": "yes"}, 20, [100] * 20),
+    ({**TYPING, "input_kind": "committed", "image_loading": "yes", "run": "3"}, 20, [100] * 20),
     # 録画はフレーム数で記録する（240 fps）
     (VIDEO, 2, [12, 24]),
     ({**VIDEO, **MECHANIC}, 2, [12, 18]),
 ]
+
+
+# 上の架空のログに合わせた測定計画。実測用の計画は plan.csv。
+PLAN = """\
+candidate,scenario,method,drive,phase,prefetch,cache_limit,input_mode,repeat_ms,input_kind,image_loading,runs,trials
+app,B03,internal,ssd,redisplay,2,5,auto,500,none,no,3,4
+app,B03,internal,ssd,redisplay,0,5,auto,500,none,no,1,2
+app,B03,internal,ssd,redisplay,2,5,hold,33,none,no,1,3
+app,B03,internal,hdd,initial,2,5,auto,500,none,no,1,2
+*,B03,video,ssd,redisplay,*,*,single,none,none,no,1,2
+app,B04,internal,ssd,redisplay,2,5,single,none,composing,*,1,20
+app,B04,internal,ssd,redisplay,2,5,single,none,committed,no,1,20
+app,B04,internal,ssd,redisplay,2,5,single,none,committed,yes,3,20
+"""
 
 
 def build_log() -> str:
@@ -66,10 +83,13 @@ def build_log() -> str:
 def build_all() -> dict[str, str]:
     log = build_log()
     rows = summarize.read_log(log)
+    plan = summarize.read_plan(PLAN)
     return {
         "trials-synthetic.csv": log,
-        "summary-synthetic.csv": summarize.to_csv(summarize.summarize(rows)),
-        "summary-pooled-synthetic.csv": summarize.to_csv(summarize.summarize(rows, True)),
+        "plan-synthetic.csv": PLAN,
+        "summary-synthetic.csv": summarize.to_csv(summarize.summarize(rows, plan)),
+        "summary-pooled-synthetic.csv": summarize.to_csv(summarize.summarize(
+            rows, plan, pool_runs=True)),
     }
 
 

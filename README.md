@@ -52,7 +52,7 @@ py shared/test-data/testdata.py search-db
 py shared/test-data/testdata.py verify
 
 # 4. 架空の計測ログを集計する
-py benchmarks/summarize.py benchmarks/sample/trials-synthetic.csv
+py benchmarks/summarize.py benchmarks/sample/trials-synthetic.csv --plan benchmarks/sample/plan-synthetic.csv
 ~~~
 
 **期待結果**
@@ -60,7 +60,7 @@ py benchmarks/summarize.py benchmarks/sample/trials-synthetic.csv
 - 1 で、`work/avalonia/` と `work/tauri/` に 12 件ずつできる
 - 2 で、「光」10,000 件、「構図」4,000 件、「食後の」2,000 件、「海岸」0 件が、どちらも「ID 集合が一致」と出る
 - 3 で、すべての行が `PASS` になる
-- 4 で、[集計例](benchmarks/sample/summary-synthetic.csv)と同じ内容が表示される
+- 4 で、[集計例](benchmarks/sample/summary-synthetic.csv)と同じ内容が表示される。架空のログにはわざと欠落を入れてあるため、「注意」も表示される
 
 自動試験は次の 2 つです。どちらも最後に `OK` と出れば成功です。
 
@@ -80,6 +80,7 @@ py -m unittest discover -s benchmarks/tests
 | この道具が作ったものではないファイルがあります | `--out` に空の場所を指定する。例 `prepare --out D:\apeiron-test` |
 | 前回と写真の指定が違います | 別の `--out` を指定するか、片付けてから実行する |
 | ファイルを読み書きできません | 空き容量と書き込み権限を確かめ、試作アプリを閉じてから実行する |
+| 想定外のファイルかリンクがある | 表示された名前を確かめ、別の場所へ移してから片付ける |
 | 検索用データの件数か ID が合わない | 変更された可能性があります。片付けて作り直す |
 
 `--out` を指定したときは、ほかのコマンドにも同じ `--out` を付けます。
@@ -94,7 +95,11 @@ py shared/test-data/testdata.py clean
 py shared/test-data/testdata.py clean --yes
 ~~~
 
-消すのは、目印のファイルがある試験領域だけです。**試験領域の中で書いた記録も消えます。** 残したいものは先に別の場所へ移してください。RAW が中にあるときは、何も消さずに止まります。
+消すのは、目印のファイルがある試験領域の中の、試験用と決めた名前のファイルだけです。
+
+- **想定外のファイルやリンクが 1 件でもあれば、何も消さずに止まります。** 写真の形式や、下位のフォルダの中かどうかは問いません。表示された名前を確かめ、別の場所へ移してからやり直してください。自分で加えたノートも対象です。
+- 確認だけのときも `--yes` を付けたときも、毎回点検します。
+- 見本のメモやノートを**同じ名前のまま**書き換えた内容は消えます。残したいものは先に移してください。
 
 ## 実機測定用の RAW を使う場合
 
@@ -108,7 +113,7 @@ py shared/test-data/testdata.py prepare --out D:\apeiron-test --photos D:\apeiro
 
 ## 公開しないもの
 
-実際の写真、RAW、撮影メモ、ノート、録画、個人のパスは、コミット、Issue、PR、ログに入れません。`work/`、`local/`、RAW と動画の拡張子は Git の対象外にしてあります。
+実際の写真、RAW、撮影メモ、ノート、録画、個人のパスは、コミット、Issue、PR、ログに入れません。`work/`、`local/`、主なカメラの RAW（ARW・DNG・NEF・CR3 など）と動画の拡張子は Git の対象外にしてあります。一覧にない形式もあるので、コミットの前に差分を確かめてください。
 
 ## ライセンス
 

@@ -5,6 +5,7 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from decimal import Decimal
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -12,6 +13,8 @@ import compare_extracts
 import make_sample
 import summarize
 
+PLAN = summarize.read_plan(make_sample.PLAN)
+REAL_PLAN = summarize.read_plan(summarize.DEFAULT_PLAN.read_text(encoding="utf-8"))
 LOG = make_sample.build_log()
 HEADER, *LINES = LOG.splitlines()
 
@@ -43,7 +46,7 @@ class StatisticsTest(unittest.TestCase):
 class SummaryTest(unittest.TestCase):
     def setUp(self):
         self.rows = summarize.read_log(LOG)
-        self.summary = summarize.summarize(self.rows)
+        self.summary = summarize.summarize(self.rows, PLAN)
 
     def pick(self, rows=None, **conditions):
         found = [r for r in rows or self.summary
@@ -57,18 +60,19 @@ class SummaryTest(unittest.TestCase):
 
     def test_each_condition_column_splits_groups(self):
         base = summarize.read_log(log())[0]
+        anything = [{**dict.fromkeys(summarize.PLAN_KEYS, "*"), "runs": "9", "trials": "20"}]
         for column in summarize.CONDITIONS:
-            other = {**base, column: "other"}
-            self.assertEqual(len(summarize.summarize([base, other])), 2, column)
+            other = {**base, column: "2" if column == "run" else "other"}
+            self.assertEqual(len(summarize.summarize([base, other], anything)), 2, column)
 
     def test_typing_target(self):
         typing = {"scenario": "B04"}
         at_limit = self.pick(**typing, input_kind="composing", image_loading="no")
         self.assertEqual((at_limit["p95_ms"], at_limit["target"]), ("100", "met"))
-        over = self.pick(**typing, input_kind="committed")
+        over = self.pick(**typing, input_kind="committed", image_loading="no")
         self.assertEqual((over["median_ms"], over["p95_ms"], over["target"]),
                          ("100", "101", "not_met"))
-        gap = self.pick(**typing, image_loading="yes")
+        gap = self.pick(**typing, input_kind="composing", image_loading="yes")
         self.assertEqual((gap["attempts"], gap["missing"], gap["target"]),
                          ("18", "2", "incomplete"))
 
@@ -84,7 +88,7 @@ class SummaryTest(unittest.TestCase):
     def test_photo_target_edges(self):
         self.assertEqual(self.pick(run="1", candidate="avalonia", drive="ssd", prefetch="2",
                                    method="internal", input_mode="auto")["target"], "met")
-        self.assertEqual(self.pick(run="3")["target"], "not_met")
+        self.assertEqual(self.pick(run="3", scenario="B03")["target"], "not_met")
 
     def test_video_frames(self):
         row = self.pick(method="video", candidate="avalonia")
@@ -92,7 +96,7 @@ class SummaryTest(unittest.TestCase):
         self.assertEqual(self.pick(candidate="photo-mechanic")["target"], "")
 
     def test_pooling_uses_all_trials(self):
-        pooled = summarize.summarize(self.rows, True)
+        pooled = summarize.summarize(self.rows, PLAN, pool_runs=True)
         row = self.pick(pooled, runs="3")
         self.assertEqual([row[c] for c in ("run", "attempts", "valid", "median_ms", "p95_ms")],
                          ["all", "12", "10", "70", "301"])
@@ -101,6 +105,87 @@ class SummaryTest(unittest.TestCase):
         for name, text in make_sample.build_all().items():
             self.assertEqual((make_sample.SAMPLE / name).read_text(encoding="utf-8"), text)
         self.assertTrue(all(r["data_origin"] == "synthetic" for r in self.rows))
+
+
+class PlanTest(unittest.TestCase):
+    TYPING = {**make_sample.TYPING, "input_kind": "committed", "image_loading": "yes"}
+
+    def rows(self, runs, count=20, **changes) -> list[dict]:
+        case = {**self.TYPING, **changes}
+        cases = [({**case, "run": str(run)}, count, [100] * count) for run in runs]
+        with mock.patch.object(make_sample, "CASES", cases):
+            return summarize.read_log(make_sample.build_log())
+
+    def pooled(self, rows, **options) -> dict[str, str]:
+        found = summarize.summarize(rows, REAL_PLAN, pool_runs=True, **options)
+        self.assertEqual(len(found), 1)
+        return found[0]
+
+    def test_missing_run_is_counted(self):
+        row = self.pooled(self.rows((1, 3)))
+        self.assertEqual(
+            [row[c] for c in ("runs", "planned_runs", "missing_runs", "valid", "missing",
+                              "p95_ms", "target")],
+            ["2", "3", "2", "40", "20", "100", "incomplete"])
+        for runs, missing in (((1,), "2 3"), ((2, 3), "1"), ((1, 2), "3")):
+            self.assertEqual(self.pooled(self.rows(runs))["missing_runs"], missing)
+
+    def test_all_runs_present(self):
+        row = self.pooled(self.rows((1, 2, 3)))
+        self.assertEqual(
+            [row[c] for c in ("runs", "missing_runs", "valid", "missing", "p95_ms", "target")],
+            ["3", "", "60", "0", "100", "met"])
+
+    def test_single_runs_are_judged_alone(self):
+        for row in summarize.summarize(self.rows((1, 3)), REAL_PLAN):
+            self.assertEqual((row["planned_runs"], row["missing"], row["target"]),
+                             ("1", "0", "met"))
+
+    def test_initial_measurement_needs_one_run(self):
+        photo = {**make_sample.BASE, "phase": "initial"}
+        rows = self.rows((1,), 149, **photo)
+        row = self.pooled(rows, photos=150)
+        self.assertEqual((row["planned_runs"], row["missing"], row["target"]),
+                         ("1", "0", "met"))
+        for photos in (None, 151):
+            with self.assertRaises(summarize.LogError):
+                self.pooled(rows, photos=photos)
+
+    def test_different_condition_does_not_fill_a_run(self):
+        rows = self.rows((1, 3)) + self.rows((2,), os_cache="unknown")
+        found = summarize.summarize(rows, REAL_PLAN, pool_runs=True)
+        self.assertEqual({r["target"] for r in found}, {"incomplete"})
+
+    def test_rejects_rows_outside_plan(self):
+        for rows in (self.rows((4,)), self.rows((1,), 19),
+                     self.rows((1,), 149, **make_sample.BASE | {"prefetch": "1"})):
+            with self.assertRaises(summarize.LogError):
+                summarize.summarize(rows, REAL_PLAN, photos=150)
+
+    def test_unrecorded_conditions_are_listed(self):
+        names = summarize.unrecorded(self.rows((1,)), REAL_PLAN)
+        self.assertEqual(sum("B04" in n for n in names), 3)
+        self.assertTrue(all(n.startswith("avalonia ") for n in names))
+        mechanic = make_sample.BASE | make_sample.VIDEO | make_sample.MECHANIC
+        with mock.patch.object(make_sample, "CASES", [(mechanic, 20, [12] * 20)]):
+            rows = summarize.read_log(make_sample.build_log())
+        self.assertEqual(summarize.unrecorded(rows, REAL_PLAN), [])
+
+    def test_plan_matches_agreed_counts(self):
+        runs = {}
+        for item in REAL_PLAN:
+            key = (item["scenario"], item["method"])
+            runs[key] = runs.get(key, 0) + int(item["runs"])
+        self.assertEqual(runs, {
+            ("B01", "internal"): 8, ("B02", "internal"): 8, ("B03", "internal"): 14,
+            ("B03", "video"): 1, ("B04", "internal"): 12, ("B05", "internal"): 3})
+
+    def test_rejects_broken_plan(self):
+        text = summarize.DEFAULT_PLAN.read_text(encoding="utf-8")
+        for bad in ("", text.replace("app,B01", "other,B01"), text.replace(",3,20", ",0,20"),
+                    text.replace("photos-1", "all"), text + "x\n"):
+            with self.assertRaises(summarize.LogError):
+                summarize.read_plan(bad)
 
 
 class InvalidLogTest(unittest.TestCase):
@@ -129,7 +214,7 @@ class InvalidLogTest(unittest.TestCase):
         second[summarize.INPUT_COLUMNS.index("planned_trials")] = "30"
         rows = summarize.read_log("\n".join([HEADER, LINES[0], ",".join(second)]))
         with self.assertRaises(summarize.LogError):
-            summarize.summarize(rows)
+            summarize.summarize(rows, PLAN)
 
 
 class CommandTest(unittest.TestCase):
@@ -146,10 +231,11 @@ class CommandTest(unittest.TestCase):
     def test_out_does_not_overwrite(self):
         source = self.write("log.csv", LOG.replace("\n", "\r\n"), "utf-8-sig")
         out = self.root / "summary.csv"
-        self.assertEqual(run(summarize, source, "--out", out)[0], 0)
+        plan = self.write("plan.csv", make_sample.PLAN)
+        self.assertEqual(run(summarize, source, "--plan", plan, "--out", out)[0], 0)
         expected = (make_sample.SAMPLE / "summary-synthetic.csv").read_bytes()
         self.assertEqual(out.read_bytes(), expected)
-        code, text = run(summarize, source, "--out", out)
+        code, text = run(summarize, source, "--plan", plan, "--out", out)
         self.assertEqual((code, out.read_bytes()), (2, expected))
         self.assertNotIn(str(self.root), text)
 
