@@ -122,6 +122,69 @@ public class WindowTests
         Assert.Equal("構図を変える\n窓の光\n保留\n", reopened.FindControl<TextBox>("Editor")!.Text);
     }
 
+    private static string[] Results(Screen screen) => screen.Find<ListBox>("Entries").ItemsSource!
+        .Cast<Entry>().Select(e => e.Title).ToArray();
+
+    private static void Search(Screen screen, string term)
+    {
+        var box = screen.Find<TextBox>("SearchBox");
+        box.Text = term;
+        box.Focus();
+        screen.Window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        Screen.Settle();
+    }
+
+    [AvaloniaFact]
+    public void 保存した本文をメモの検索で見つけ_結果から写真を開ける()
+    {
+        using var screen = new Screen();
+        screen.Select("sample-a");
+        screen.Editor.Text = "窓の光";
+        Screen.Settle();
+        Search(screen, "光");
+        Assert.Empty(Results(screen)); // 保存する前の編集は対象にしない
+        Assert.Equal("窓の光", screen.Editor.Text);
+        screen.Window.Save();
+        Screen.Settle();
+        Assert.Equal(["sample-a"], Results(screen)); // 保存すると、絞り込みの結果も新しくなる
+
+        // P04 の 3 語。原文だけに残る「ひかり」は 0 件
+        Search(screen, "構図");
+        Assert.Equal(["sample-b"], Results(screen));
+        Assert.Equal("「構図」1 件", screen.Find<TextBlock>("SearchState").Text);
+        screen.Select("sample-b");
+        Assert.Equal("構図を変える\n", screen.Editor.Text);
+        Assert.Equal("sample-b.jpg", screen.Window.Enlarged.Current.Photo!.FileName);
+        Search(screen, "ひかり");
+        Assert.Empty(Results(screen));
+        Assert.Equal("「ひかり」0 件", screen.Find<TextBlock>("SearchState").Text);
+        foreach (var literal in new[] { "%", "_", "'" }) // 記号も、そのままの文字として探す
+        {
+            Search(screen, literal);
+            Assert.Empty(Results(screen));
+        }
+        Search(screen, " ");
+        Assert.Equal(5, Results(screen).Length);
+        Assert.Equal("sample-b", screen.Selected!.Title);
+    }
+
+    [AvaloniaFact]
+    public void 未保存のまま検索の結果を開くと_先に確認する()
+    {
+        using var screen = new Screen();
+        screen.Select("sample-a");
+        screen.Type("追記");
+        Search(screen, "構図");
+        Assert.Contains("追記", screen.Editor.Text);
+        screen.Answers.Enqueue(LeaveChoice.Cancel);
+        screen.Select("sample-b");
+        Assert.Contains("追記", screen.Editor.Text);
+        Assert.Null(screen.Selected);
+        screen.Answers.Enqueue(LeaveChoice.Discard);
+        screen.Select("sample-b");
+        Assert.Equal("構図を変える\n", screen.Editor.Text);
+    }
+
     [AvaloniaFact]
     public void 編集欄の左右キーでは写真が切り替わらない()
     {

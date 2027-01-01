@@ -26,6 +26,8 @@ public partial class MainWindow : Window
     private PhotoFiles? _photoFiles;
     private IReadOnlyList<Photo> _photos = [];
     private Entry? _current;
+    private IReadOnlyList<Entry> _entries = [];
+    private string? _term;        // 絞り込んでいる検索語。null ならすべて出す
     private bool _loading;        // 画面の側から一覧の選択を書き換えている間
     private bool _leaving;        // 保存・破棄・キャンセルを尋ねている間
     private bool _closeConfirmed;
@@ -82,6 +84,14 @@ public partial class MainWindow : Window
         Editor.TextChanged += (_, _) => OnEdited();
         Entries.SelectionChanged += (_, _) => _ = SwitchAsync();
         SaveButton.Click += (_, _) => Save();
+        SearchButton.Click += (_, _) => Search(SearchBox.Text);
+        ClearSearchButton.Click += (_, _) => Search(null);
+        // 変換の確定に使った Enter は、ここには別のキーとして届くので検索を始めない
+        SearchBox.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter) Search(SearchBox.Text);
+            else if (e.Key == Key.Escape) Search(null);
+        };
         KeyBindings.Add(new KeyBinding
         {
             Gesture = new KeyGesture(Key.S, KeyModifiers.Control), Command = new SaveCommand(this),
@@ -157,6 +167,7 @@ public partial class MainWindow : Window
         }
         _current = null;
         Session = null;
+        Search(null);
         ReloadEntries(selectFirst: true, reopened: true);
         if (_current is null) Load(new Entry("", "", null, null));
         SetScreen(photos: true);
@@ -197,11 +208,9 @@ public partial class MainWindow : Window
         }
         entries.AddRange(contents.Notes.Select(n => new Entry("ノート", n.Name, null, n)));
 
-        _loading = true;
-        Entries.ItemsSource = entries;
-        Entries.SelectedItem = _current = entries.FirstOrDefault(
-            e => _current is not null && IsSame(e, _current));
-        _loading = false;
+        _entries = entries;
+        _current = entries.FirstOrDefault(e => _current is not null && IsSame(e, _current));
+        ShowEntries();
         Warnings.Text = string.Join("\n", warnings);
         WarningPanel.IsVisible = warnings.Count > 0;
         if (reopened || Photos.Thumbnails is null || !_photos.SequenceEqual(contents.Photos))
@@ -211,7 +220,43 @@ public partial class MainWindow : Window
             _enlarged.ForgetFailures();
             SelectEnlarged();
         }
-        if (selectFirst && entries.Count > 0) Entries.SelectedIndex = 0;
+        if (selectFirst && Entries.ItemCount > 0) Entries.SelectedIndex = 0;
+    }
+
+    // ---- 検索 ----
+
+    /// <summary>開いている写真のフォルダのメモを、保存済みの本文で絞り込む。空なら元の一覧に戻す。</summary>
+    internal void Search(string? term)
+    {
+        _term = string.IsNullOrWhiteSpace(term) ? null : term.Trim();
+        if (_term is null) SearchBox.Text = "";
+        if (_workspace is not null) ShowEntries();
+    }
+
+    private void ShowEntries()
+    {
+        var shown = _entries;
+        ClearSearchButton.IsVisible = _term is not null;
+        SearchState.Text = "";
+        if (_term is not null)
+        {
+            try
+            {
+                var found = new RecordIndex(_workspace!).Search(_term).ToHashSet();
+                // 写真のないメモは一覧にないので、結果にも出ない
+                shown = _entries.Where(e => e.Photo is not null && e.Record is { } r && found.Contains(r)).ToList();
+                SearchState.Text = $"「{_term}」{shown.Count} 件";
+            }
+            catch (RecordException error)
+            {
+                shown = [];
+                SearchState.Text = error.Message;
+            }
+        }
+        _loading = true;
+        Entries.ItemsSource = shown;
+        Entries.SelectedItem = _current; // 結果になければ、編集欄はそのままで、どの行も選ばない
+        _loading = false;
     }
 
     /// <summary>同じ行かどうか。写真は場所だけで比べ、差し替えられても同じ行とみなす。</summary>

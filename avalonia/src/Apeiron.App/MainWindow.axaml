@@ -35,16 +35,27 @@
     <Panel>
       <local:PhotoScreen x:Name="Photos" />
       <DockPanel x:Name="Records">
-        <ListBox x:Name="Entries" DockPanel.Dock="Left" Width="250">
-          <ListBox.ItemTemplate>
-            <DataTemplate x:DataType="local:Entry">
-              <StackPanel Margin="0,2">
-                <TextBlock Text="{Binding Title}" FontWeight="Bold" />
-                <TextBlock Text="{Binding Detail}" FontSize="12" Foreground="#555555" />
-              </StackPanel>
-            </DataTemplate>
-          </ListBox.ItemTemplate>
-        </ListBox>
+        <DockPanel DockPanel.Dock="Left" Width="250">
+          <StackPanel DockPanel.Dock="Top" Margin="8" Spacing="6">
+            <TextBox x:Name="SearchBox" PlaceholderText="撮影メモの本文を検索" AutomationProperties.Name="撮影メモを検索" />
+            <Grid ColumnDefinitions="*,Auto,Auto">
+              <TextBlock x:Name="SearchState" VerticalAlignment="Center" FontSize="12"
+                         AutomationProperties.LiveSetting="Polite" />
+              <Button x:Name="ClearSearchButton" Grid.Column="1" Content="すべて表示" IsVisible="False" />
+              <Button x:Name="SearchButton" Grid.Column="2" Content="検索" Margin="6,0,0,0" />
+            </Grid>
+          </StackPanel>
+          <ListBox x:Name="Entries">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="local:Entry">
+                <StackPanel Margin="0,2">
+                  <TextBlock Text="{Binding Title}" FontWeight="Bold" />
+                  <TextBlock Text="{Binding Detail}" FontSize="12" Foreground="#555555" />
+                </StackPanel>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </DockPanel>
         <Grid ColumnDefinitions="*,*" Margin="12">
           <DockPanel Margin="0,0,12,0">
             <TextBlock x:Name="EditorLabel" DockPanel.Dock="Top" FontWeight="Bold" Margin="0,0,0,6" />

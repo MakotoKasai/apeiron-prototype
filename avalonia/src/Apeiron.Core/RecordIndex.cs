@@ -76,6 +76,29 @@ public sealed class RecordIndex(Workspace workspace)
         }
     }
 
+    /// <summary>
+    /// 現在の本文に語を含むメモを、ファイル名の順で返す。取り込み時の原文は索引に入れていないので一致しない。
+    /// 1 文字の日本語でも探せるよう、単語に区切らず、そのままの文字の並びで比べる。
+    /// </summary>
+    public IReadOnlyList<RecordFile> Search(string term)
+    {
+        try
+        {
+            using var db = Connect(SqliteOpenMode.ReadOnly);
+            using var command = db.CreateCommand();
+            command.CommandText = "SELECT name FROM memos WHERE instr(body, $a) > 0 ORDER BY name";
+            command.Parameters.AddWithValue("$a", term);
+            using var reader = command.ExecuteReader();
+            var files = new List<RecordFile>();
+            while (reader.Read()) files.Add(new RecordFile(RecordKind.Memo, reader.GetString(0)));
+            return files;
+        }
+        catch (SqliteException error)
+        {
+            throw new RecordException("検索できませんでした。アプリを開き直すと、索引を作り直します", error);
+        }
+    }
+
     private const string PreviewTable = """
         CREATE TABLE IF NOT EXISTS previews (path TEXT PRIMARY KEY, size INTEGER NOT NULL,
             modified INTEGER NOT NULL, hash TEXT NOT NULL, orientation INTEGER NOT NULL);
