@@ -20,6 +20,8 @@ from pathlib import Path
 REPOSITORY = Path(__file__).resolve().parents[2]
 AVALONIA = REPOSITORY / "avalonia"
 DIST = REPOSITORY / "local" / "avalonia-dist"  # local/ は Git と共通試験の対象外
+MEASURE = ("avalonia/scripts/measure.py", "benchmarks/summarize.py", "benchmarks/plan.csv",
+           "benchmarks/compare_extracts.py", "shared/test-data/samples/search-expected.json")
 RUNTIME_PACK = "microsoft.netcore.app.runtime.win-x64"
 
 
@@ -74,6 +76,11 @@ def main() -> int:
     write_licenses(app, root / "licenses")
     run(sys.executable, REPOSITORY / "shared/test-data/testdata.py", "prepare",
         "--candidate", "avalonia", "--out", root / "test-area")
+    run(sys.executable, REPOSITORY / "shared/test-data/testdata.py", "search-db",
+        "--candidate", "avalonia", "--out", root / "test-area")
+    (root / "measure").mkdir()
+    for file in MEASURE:
+        shutil.copyfile(REPOSITORY / file, root / "measure" / Path(file).name)
     shutil.copyfile(AVALONIA / "docs" / "author-check.md", root / "README.txt")
     shutil.copyfile(REPOSITORY / "docs" / "ime-check.md", root / "ime-check.txt")
     sdk = run("dotnet", "--version").strip()

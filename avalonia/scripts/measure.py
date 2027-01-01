@@ -1,0 +1,291 @@
+"""Avalonia 版の性能を、作者の Windows PC で測る。配布物の measure フォルダから動かす。
+
+    py measure\\measure.py redisplay --drive ssd --photos "D:\\写真のコピー"
+
+アプリを決めた順に起動し、計測ログを results フォルダに書く。写真の名前、場所、打った文は書かない。
+手順と条件は docs/measurement-sheet.md、進め方は配布物の README.txt にある。
+"""
+
+from __future__ import annotations
+
+import argparse
+import ctypes
+import json
+import re
+import stat
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent  # 配布物を展開したフォルダ
+RUNS = 3
+
+
+class MeasureError(Exception):
+    """測定を続けられない。"""
+
+
+class Package:
+    def __init__(self, root: Path) -> None:
+        self.app = root / "app" / "Apeiron.Prototype.exe"
+        self.workspace = root / "test-area" / "avalonia" / "workspace"
+        self.database = root / "test-area" / "avalonia" / "search" / "memos-100k.sqlite3"
+        self.results = root / "results"
+        self.marker = self.results / "cache-cleared.txt"
+        info = (root / "build-info.txt").read_text(encoding="utf-8")
+        self.commit = re.search(r"コミット ([0-9a-f]{40})", info)[1]
+
+
+# ---- Windows の設定 ----
+
+def os_name() -> str:
+    import winreg
+    with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,
+                        r"SOFTWARE\Microsoft\Windows NT\CurrentVersion") as key:
+        version = winreg.QueryValueEx(key, "DisplayVersion")[0]
+    return f"Windows {11 if sys.getwindowsversion().build >= 22000 else 10} {version}"
+
+
+def key_repeat() -> tuple[int, int]:
+    """Windows に設定された、長押しの開始待ちと反復の間隔（ms）。"""
+    delay, speed = ctypes.c_uint(), ctypes.c_uint()
+    ctypes.windll.user32.SystemParametersInfoW(0x0016, 0, ctypes.byref(delay), 0)
+    ctypes.windll.user32.SystemParametersInfoW(0x000A, 0, ctypes.byref(speed), 0)
+    return (delay.value + 1) * 250, round(1000 / (2.5 + 27.5 * speed.value / 31))
+
+
+def started_at() -> float:
+    """PC を起動した時刻。「シャットダウン」は含まれないことがあるので、「再起動」を使ってもらう。"""
+    ctypes.windll.kernel32.GetTickCount64.restype = ctypes.c_ulonglong
+    return time.time() - ctypes.windll.kernel32.GetTickCount64() / 1000
+
+
+# ---- 1 回の起動 ----
+
+def launch(package: Package, args: argparse.Namespace, out: Path, conditions: dict[str, str],
+           steps: list[dict], prefetch: int = 2) -> dict:
+    """アプリを 1 回起動し、終わるまで待つ。計測ログを out に書かせ、結果の概要を返す。"""
+    expected = json.loads((HERE / "search-expected.json").read_text(encoding="utf-8"))["terms"]
+    width, height = args.view.split("x")
+    job = out.with_suffix(".job")
+    content = {
+        "Log": str(out), "Photos": str(args.photos), "Database": str(package.database),
+        "Prefetch": prefetch, "ViewWidth": int(width), "ViewHeight": int(height),
+        "Conditions": conditions, "Steps": steps,
+        "Expected": [{"Term": t["term"], "Count": t["count"], "IdsSha256": t["ids_sha256"]}
+                     for t in expected],
+        "LaunchedMs": time.time() * 1000,
+    }
+    job.write_text(json.dumps(content, ensure_ascii=False), encoding="utf-8")
+    try:
+        code = subprocess.run([package.app, "--workspace", package.workspace, "--measure", job],
+                              timeout=3600).returncode
+    except subprocess.TimeoutExpired:
+        raise MeasureError("アプリが 1 時間たっても終わりません") from None
+    finally:
+        job.unlink()  # 写真の場所が入っているので残さない
+    summary = out.with_suffix(".json")
+    if not summary.is_file():
+        raise MeasureError(f"アプリが結果を書かずに終わりました（コード {code}）")
+    result = json.loads(summary.read_text(encoding="utf-8"))
+    summary.unlink()
+    if result["error"] or code:
+        raise MeasureError(result["error"] or f"アプリがコード {code} で終わりました")
+    if result.get("search_correct") is False:
+        print("  注意: 10 万件の検索で、件数か中身が期待値と違います")
+    if result.get("view", args.view) != args.view:
+        print(f"  注意: 写真の表示領域が {args.view} にならず、{result['view']} で測りました")
+    return result
+
+
+def step(do: str, **values: object) -> dict:
+    return {"Do": do, **values}
+
+
+PASS, SEARCH, OPEN = step("pass"), step("search"), step("open")
+AUTO = step("B03")
+
+
+def typing_steps() -> list[dict]:
+    return [step("B04", InputKind=kind, Loading=loading)
+            for kind in ("composing", "committed") for loading in (False, True)]
+
+
+# ---- 測定のまとまり ----
+
+def measure_run(package: Package, args: argparse.Namespace, phase: str, run: int) -> None:
+    """1 回分（同じ run 番号の全部の条件）を測る。途中で止まった回は、別の場所に残して使わない。"""
+    name = f"avalonia-{args.drive}-{phase}-run{run}"
+    target = package.results / f"{name}.csv"
+    if target.exists():
+        print(f"{run} 回目は記録があるので飛ばします（{target.name}）")
+        return
+    initial = phase == "initial"
+    conditions = {
+        "data_origin": args.data_origin, "commit": package.commit, "build": "release", "os": os_name(),
+        "drive": args.drive, "phase": phase, "os_cache": "after_reboot" if initial else "warm",
+        "run": str(run),
+    }
+    delay, repeat = args.hold
+    launches: list[tuple[str, list[dict], int]] = [
+        ("起動・一覧・切り替え", [step("B01"), step("B02"), AUTO, PASS, SEARCH], 2)]
+    if not initial:
+        launches.insert(0, ("準備（一巡と 4 語の検索。記録しない）", [OPEN, PASS, SEARCH], 2))
+        if args.drive == "ssd":
+            typing = [] if args.skip_typing else typing_steps()
+            launches += [
+                ("文字入力・検索", [OPEN, *typing, step("B05"), PASS], 2),
+                ("切り替え（先読みなし）", [OPEN, AUTO, PASS], 0),
+                ("切り替え（長押し）", [OPEN, step("B03", InputMode="hold", RepeatMs=repeat,
+                                                   InitialDelayMs=delay)], 2)]
+    work = package.results / f"{name}-working"
+    if work.exists():  # 前に、測定の途中で閉じられた
+        work.rename(package.results / f"{name}-stopped-{time.strftime('%Y%m%d-%H%M%S')}-old")
+    work.mkdir(parents=True)
+    logs, results = [], []
+    try:
+        for number, (title, steps, prefetch) in enumerate(launches, 1):
+            print(f"{run} 回目 {number}/{len(launches)}　{title}", flush=True)
+            log = work / f"{number}.csv"
+            results.append(launch(package, args, log, conditions, steps, prefetch))
+            logs.append(log.read_text(encoding="utf-8-sig").splitlines())
+            time.sleep(2)
+    except (MeasureError, KeyboardInterrupt):
+        stopped = package.results / f"{name}-stopped-{time.strftime('%Y%m%d-%H%M%S')}"
+        work.rename(stopped)
+        print(f"ここまでの記録は {stopped.name} に残しました（集計には使いません）")
+        raise
+    lines = [logs[0][0], *(line for log in logs for line in log[1:])]
+    temp = work / "all.csv"
+    temp.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    temp.rename(target)
+    (package.results / f"{name}.json").write_text(
+        json.dumps({k: v for r in results for k, v in r.items()}, ensure_ascii=False), encoding="utf-8")
+    for file in work.iterdir():
+        file.unlink()
+    work.rmdir()
+
+
+def cmd_check(package: Package, args: argparse.Namespace) -> None:
+    """測る前の試し。フォルダを開き、取り出した JPEG の一覧を作る。"""
+    package.results.mkdir(exist_ok=True)
+    target = package.results / "avalonia-extract.csv"
+    log = package.results / "check.csv"
+    result = launch(package, args, log, {}, [OPEN, step("extract")])
+    log.unlink()
+    log.with_suffix(".extract.csv").replace(target)
+    missing = target.read_text(encoding="utf-8-sig").count(",missing,")
+    delay, repeat = args.hold
+    print(f"写真 {result['photos']} 枚。取り出せない写真 {missing} 枚")
+    print(f"長押しは、開始待ち {delay} ms・間隔 {repeat} ms で測ります（Windows の設定）")
+
+
+def cmd_redisplay(package: Package, args: argparse.Namespace) -> None:
+    package.results.mkdir(exist_ok=True)
+    for run in range(1, args.runs + 1):
+        measure_run(package, args, "redisplay", run)
+    print("終わりました。PC を使って構いません")
+
+
+def cmd_reset(package: Package, _: argparse.Namespace) -> None:
+    """初回の測定の準備。アプリが作った画像の控えだけを消す。"""
+    cache = package.workspace / ".apeiron" / "cache"
+    for folder in (cache.parent, cache):
+        info = folder.lstat() if folder.exists() else None
+        if info and (stat.S_ISLNK(info.st_mode) or getattr(info, "st_reparse_tag", 0)):
+            raise MeasureError("控えの場所がリンクのため、消しません")
+    files = list(cache.iterdir()) if cache.exists() else []
+    if other := [f for f in files if not re.fullmatch(r"[0-9a-f]{64}\.jpg(\.tmp)?", f.name)]:
+        raise MeasureError(f"アプリが作ったものではないファイルが {len(other)} 件あるため、消しません")
+    for file in files:
+        file.unlink()
+    package.results.mkdir(exist_ok=True)
+    package.marker.write_text(str(time.time()), encoding="utf-8")
+    print(f"画像の控えを {len(files)} 件消しました。PC を「再起動」してから、initial を実行してください")
+
+
+def cmd_initial(package: Package, args: argparse.Namespace) -> None:
+    cache = package.workspace / ".apeiron" / "cache"
+    if not package.marker.is_file() or cache.exists() and any(cache.iterdir()):
+        raise MeasureError("先に reset を実行し、PC を再起動してください")
+    if started_at() < float(package.marker.read_text(encoding="utf-8")):
+        raise MeasureError("reset の後に PC を再起動していません（「シャットダウン」ではなく「再起動」）")
+    package.marker.unlink()  # 1 度測ると初回ではなくなる
+    measure_run(package, args, "initial", 1)
+    print("終わりました。PC を使って構いません")
+
+
+def cmd_summary(package: Package, args: argparse.Namespace) -> None:
+    logs = sorted(package.results.glob("avalonia-*-run?.csv"))
+    if not logs:
+        raise MeasureError("計測ログがありません")
+    infos = [json.loads(log.with_suffix(".json").read_text(encoding="utf-8")) for log in logs]
+    if len({info["photos"] for info in infos}) != 1:
+        raise MeasureError("写真の枚数が違う記録が混ざっています")
+    if searched := [info for info in infos if "sqlite" in info]:
+        print(f"検索：SQLite {searched[0]['sqlite']}、本文の比較（追加の索引なし、作成時間 0）、"
+              f"{searched[0]['database_bytes']:,} バイト、正しさ "
+              f"{'一致' if all(i['search_correct'] for i in searched) else '不一致あり'}")
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    for name, extra in (("summary", []), ("summary-pooled", ["--pool-runs"])):
+        out = package.results / f"{name}-{stamp}.csv"
+        command = [sys.executable, HERE / "summarize.py", *logs, "--photos", str(infos[0]["photos"]),
+                   "--out", out, *extra]
+        if subprocess.run(command).returncode:
+            raise MeasureError("集計できませんでした")
+        print(f"→ {out.name}", flush=True)
+
+
+def view_size(text: str) -> str:
+    if not re.fullmatch(r"[1-9][0-9]{2,4}x[1-9][0-9]{2,4}", text):
+        raise argparse.ArgumentTypeError("1280x856 のように書いてください")
+    return text
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Avalonia 版の性能を測る")
+    commands = parser.add_subparsers(dest="command", required=True)
+    for name, function, text in (
+            ("check", cmd_check, "写真のフォルダを開けるか試し、取り出した JPEG の一覧を作る"),
+            ("redisplay", cmd_redisplay, "再表示を 3 回測る"),
+            ("reset", cmd_reset, "初回の準備。画像の控えを消す"),
+            ("initial", cmd_initial, "再起動した後に、初回を 1 回測る"),
+            ("summary", cmd_summary, "これまでの記録を集計する")):
+        command = commands.add_parser(name, help=text, description=text)
+        command.set_defaults(function=function)
+        if name in ("check", "redisplay", "initial"):
+            command.add_argument("--photos", type=Path, required=True, help="RAW をコピーしたフォルダ")
+            command.add_argument("--view", type=view_size, default="1280x856",
+                                 help="写真を表示する領域の大きさ（ピクセル）")
+            command.add_argument("--hold", type=int, nargs=2, metavar=("開始待ち", "間隔"),
+                                 help="長押しの値（ms）。省くと Windows の設定")
+        if name in ("redisplay", "initial"):
+            command.add_argument("--drive", choices=("ssd", "hdd"), required=True)
+            # 自動試験だけで使う
+            command.add_argument("--data-origin", default="measured", help=argparse.SUPPRESS)
+            command.add_argument("--runs", type=int, default=RUNS, help=argparse.SUPPRESS)
+            command.add_argument("--skip-typing", action="store_true", help=argparse.SUPPRESS)
+    args = parser.parse_args(argv)
+    try:
+        package = Package(ROOT)
+        if "photos" in args:
+            if not args.photos.is_dir():
+                raise MeasureError("写真のフォルダが見つかりません")
+            args.photos = args.photos.resolve()
+            args.hold = tuple(args.hold or key_repeat())
+            if args.command != "check":
+                print("5 秒後に始めます。終わるまで、キーボードとマウスに触らないでください", flush=True)
+                time.sleep(5)
+        args.function(package, args)
+        return 0
+    except MeasureError as error:
+        print(f"止まりました: {error}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8")
+    sys.exit(main())

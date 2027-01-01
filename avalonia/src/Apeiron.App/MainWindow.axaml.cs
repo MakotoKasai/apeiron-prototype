@@ -49,15 +49,21 @@ public partial class MainWindow : Window
     internal Action<Photo>? AfterPhotoLoad { get; init; }
 
     /// <summary>試験で、フォルダを選ぶ画面の代わりに答える。</summary>
-    internal Func<Task<string?>> PickFolder { get; init; }
+    internal Func<Task<string?>> PickFolder { get; set; }
 
     internal EnlargedPhotos Enlarged => _enlarged;
     internal bool ShowsPhotos => Photos.IsVisible;
 
-    public MainWindow()
+    /// <summary>キーを受け取った。処理を始める前に呼ぶ。測定だけが使う。</summary>
+    internal event Action<Key>? KeyReceived;
+
+    public MainWindow() : this(EnlargedPhotos.DefaultPrefetch) { }
+
+    /// <param name="prefetch">前後に先読みする枚数。標準と違う値は、測定だけで使う。</param>
+    internal MainWindow(int prefetch)
     {
         InitializeComponent();
-        _enlarged = new EnlargedPhotos(photo => LoadPhoto(photo, null));
+        _enlarged = new EnlargedPhotos(photo => LoadPhoto(photo, null), prefetch);
         _enlarged.Changed += () =>
         {
             Photos.Show(Photos.IsVisible ? _enlarged.Current : new EnlargedState(null, null, null));
@@ -74,6 +80,7 @@ public partial class MainWindow : Window
         // 一覧やボタンより先に受け取る。文字を入力する画面では何もしない
         AddHandler(KeyDownEvent, (_, e) =>
         {
+            KeyReceived?.Invoke(e.Key);
             if (Photos.IsVisible && e.KeyModifiers == KeyModifiers.None && Photos.HandleKey(e.Key)) e.Handled = true;
         }, RoutingStrategies.Tunnel);
         AskLeave = name => ChoiceDialog.AskLeaveAsync(this, name);
@@ -356,6 +363,46 @@ public partial class MainWindow : Window
         { HasAttributes: true } c => $"変換中 {c.Text.Length} 文字　操作中の文節：なし",
         { } c => $"変換中 {c.Text.Length} 文字　文節の情報を取得できません",
     };
+
+    // ---- 測定（Measurement）だけが使う操作 ----
+
+    internal int PhotoCount => _photos.Count;
+
+    /// <summary>画面に出さない写真を 1 枚読む。終わりまで行ったら先頭に戻る。別のスレッドから呼ぶ。</summary>
+    internal void LoadUnseen(int number)
+    {
+        try { LoadPhoto(_photos[number % _photos.Count], null).Dispose(); }
+        catch (Exception error) when (PhotoLoader.IsReadFailure(error)) { } // 読めない写真は飛ばす
+    }
+
+    internal byte[] ReadJpeg(int index) => _photoFiles!.Read(_photos[index]).Data;
+
+    /// <summary>
+    /// 架空のメモを、開いているフォルダの先頭の写真と並べて編集欄に出す。打った文は保存しない。
+    /// もう一度呼ぶと、保存済みの内容に戻る。
+    /// </summary>
+    internal void OpenForTyping()
+    {
+        var memo = _workspace!.Scan().Memos.FirstOrDefault()
+                   ?? throw new MeasureException("測定に使う架空のメモがありません");
+        Load(new Entry("", "", _photos.FirstOrDefault(), memo.File));
+        Editor.Focus();
+    }
+
+    /// <summary>10 万件の検索の結果を、通常の検索と同じ一覧に出す。</summary>
+    internal void ShowFound(string term, IReadOnlyList<Entry> found)
+    {
+        SearchBox.Text = term;
+        SearchState.Text = $"「{term}」{found.Count} 件";
+        _loading = true;
+        Entries.ItemsSource = found;
+        _loading = false;
+    }
+
+    /// <summary>測定で打った文が残っていても、尋ねずに閉じられるようにする。保存はしない。</summary>
+    internal void AllowClose() => _closeConfirmed = true;
+
+    internal void ShowNotice(string message) => ShowState(message);
 
     // ---- 編集と保存 ----
 

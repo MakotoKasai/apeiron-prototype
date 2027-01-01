@@ -6,11 +6,12 @@ namespace Apeiron.App;
 internal sealed record EnlargedState(Photo? Photo, DecodedPhoto? Image, string? Error);
 
 /// <summary>
-/// 選んでいる写真と、その前後 2 枚の画像を持つ。画面のスレッドだけから使い、読み込みは別のスレッドで行う。
+/// 選んでいる写真と、その前後（標準は 2 枚ずつ）の画像を持つ。画面のスレッドだけから使い、読み込みは別のスレッドで行う。
 /// 読み込み中の分も数えて、同時に持つ画像を 5 枚までにする。遅れて届いた画像は、選択が変わっていれば捨てる。
 /// </summary>
-internal sealed class EnlargedPhotos(Func<Photo, DecodedPhoto> load) : IDisposable
+internal sealed class EnlargedPhotos(Func<Photo, DecodedPhoto> load, int prefetch) : IDisposable
 {
+    public const int DefaultPrefetch = 2;
     public const int Limit = 5;
 
     private readonly Dictionary<Photo, DecodedPhoto> _ready = [];
@@ -26,6 +27,9 @@ internal sealed class EnlargedPhotos(Func<Photo, DecodedPhoto> load) : IDisposab
     /// <summary>選んでいる写真を読んでいる間 true。その間、一覧の画像の読み込みは譲る。</summary>
     public bool IsBusy => _wanted is [var photo, ..] && _loading.ContainsKey(photo);
 
+    /// <summary>先読みも含めて、読み込んでいるものがない。</summary>
+    public bool IsIdle => _loading.Count == 0;
+
     public EnlargedState Current => _wanted is [var photo, ..]
         ? new EnlargedState(photo, _ready.GetValueOrDefault(photo), _failed.GetValueOrDefault(photo))
         : new EnlargedState(null, null, null);
@@ -34,7 +38,7 @@ internal sealed class EnlargedPhotos(Func<Photo, DecodedPhoto> load) : IDisposab
     public void Select(IReadOnlyList<Photo> photos, Photo? photo)
     {
         var at = photo is null ? -1 : photos.ToList().IndexOf(photo);
-        _wanted = at < 0 ? [] : new[] { at, at + 1, at - 1, at + 2, at - 2 }
+        _wanted = at < 0 ? [] : Enumerable.Range(1, prefetch).SelectMany(n => new[] { at + n, at - n }).Prepend(at)
             .Where(i => i >= 0 && i < photos.Count).Select(i => photos[i]).ToList();
 
         var unused = _ready.Where(r => !_wanted.Contains(r.Key)).ToList();

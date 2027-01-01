@@ -77,6 +77,17 @@ jobs:
           avalonia/scripts/observe.ps1 -Package $package -Probe avalonia/tests/Apeiron.Probe/bin/Release/net10.0/Apeiron.Probe.dll -Out "$env:RUNNER_TEMP/observe"
           python shared/test-data/testdata.py verify --candidate avalonia --stage p05 --out "$package/test-area"
           if ($LASTEXITCODE) { exit 1 }
+      - name: 架空の RAW で、測定が最後まで動くことを確かめる
+        timeout-minutes: 8
+        run: |
+          $package = (Get-ChildItem "$env:RUNNER_TEMP/extracted" -Directory).FullName
+          avalonia/scripts/try_measure.ps1 -Package $package -Raw (Join-Path ([IO.Path]::GetTempPath()) "apeiron-fake-raw")
+      - name: 日本語入力を入れて、文字入力の測定が動くかを試す
+        timeout-minutes: 8
+        continue-on-error: true
+        run: |
+          $package = (Get-ChildItem "$env:RUNNER_TEMP/extracted" -Directory).FullName
+          avalonia/scripts/try_typing.ps1 -Package $package -Raw (Join-Path ([IO.Path]::GetTempPath()) "apeiron-fake-raw")
       - name: 観察の結果を保存する
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
