@@ -1,0 +1,11 @@
+{
+  "total": 100000,
+  "body_rule": "撮影メモ＋十進表記の ID。10 の倍数に「光」、25 の倍数に「構図」、50 の倍数に「食後の」をこの順で追記",
+  "ids_sha256_rule": "該当する ID を昇順の十進表記にし、それぞれの後ろに LF を付けて連結した UTF-8 の SHA-256",
+  "terms": [
+    {"term": "光", "every": 10, "count": 10000, "ids_sha256": "f74d697eca2077fd28e558dc1d432ed80355db04fec2a1be7567f1c37a881d9f"},
+    {"term": "構図", "every": 25, "count": 4000, "ids_sha256": "e556681e7f30b56dc7fd12238191383899f1d17b9f43f3bd78f10b4f42a5d360"},
+    {"term": "食後の", "every": 50, "count": 2000, "ids_sha256": "c1fcf99ac77b4c7929ed2f5776f77b3e26a71e12a3049a7b713ac1994f79c93a"},
+    {"term": "海岸", "every": null, "count": 0, "ids_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}
+  ]
+}

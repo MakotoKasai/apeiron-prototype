@@ -1,0 +1,28 @@
+{
+  "note": "notes/ 直下のノートから見た画像参照と、読み込みを許可するか。共有パスは実際には接続せず、この表を使った判定の試験だけで拒否を確かめる。",
+  "cases": [
+    {"ref": "../previews/sample.jpg", "allow": true},
+    {"ref": "../previews/sub/sample.jpg", "allow": true},
+    {"ref": "../previews/./sample.jpg", "allow": true},
+    {"ref": "../previews/%E8%A6%8B%E6%9C%AC.jpg", "allow": true},
+    {"ref": "previews/sample.jpg", "allow": false},
+    {"ref": "../previews", "allow": false},
+    {"ref": "../previews-other/sample.jpg", "allow": false},
+    {"ref": "../previews/../notes/sample.md", "allow": false},
+    {"ref": "../previews/%2e%2e/%2e%2e/outside.jpg", "allow": false},
+    {"ref": "../previews/..%5C..%5Coutside.jpg", "allow": false},
+    {"ref": "../previews/sample.jpg%00.png", "allow": false},
+    {"ref": "../previews/sample.jpg:stream", "allow": false},
+    {"ref": "../../outside.jpg", "allow": false},
+    {"ref": "/previews/sample.jpg", "allow": false},
+    {"ref": "C:/apeiron-test/outside.jpg", "allow": false},
+    {"ref": "C:\\apeiron-test\\outside.jpg", "allow": false},
+    {"ref": "\\\\apeiron-test.invalid\\share\\outside.jpg", "allow": false},
+    {"ref": "//apeiron-test.invalid/share/outside.jpg", "allow": false},
+    {"ref": "file:///C:/apeiron-test/outside.jpg", "allow": false},
+    {"ref": "http://apeiron-test.invalid/pixel.jpg", "allow": false},
+    {"ref": "https://apeiron-test.invalid/pixel.jpg", "allow": false},
+    {"ref": "data:image/svg+xml,%3Csvg/%3E", "allow": false},
+    {"ref": "", "allow": false}
+  ]
+}

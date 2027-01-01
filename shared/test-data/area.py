@@ -1,0 +1,290 @@
+"""試験領域の作成・照合・片付け。
+
+書き込みと削除は、この道具が作った目印のある試験領域の中だけで行う。
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+from pathlib import Path
+
+import jpeg
+import records
+
+CANDIDATES = ("avalonia", "tauri")
+MARKER = ".apeiron-test-area.json"
+MARKER_KIND = "apeiron-prototype-test-area"
+FORMAT = 1
+SAMPLES = Path(__file__).parent / "samples"
+NOTE_PARAGRAPH = "光の入る範囲を変えた。".encode("utf-8")
+MEMO_BEFORE, MEMO_AFTER = "窓のひかり\n", "窓の光\n"
+SAMPLE_PHOTOS = (
+    ("sample-a.jpg", "A", (70, 110, 150), False),
+    ("sample-b.jpg", "B", (150, 95, 60), False),
+    ("sample-c.jpg", "C", (80, 130, 85), True),
+)
+RAW_SUFFIX = ".arw"
+
+
+class AreaError(Exception):
+    """利用者に原因とやり直し方を伝えるための失敗。"""
+
+
+# ---- 生成する内容 ---------------------------------------------------------
+
+def _photo_record(photo_id: str, folder: str, name: str, size: int) -> bytes:
+    record = {
+        "id": photo_id,
+        "source": {"folder": folder, "file_name": name, "size": size},
+        "future_field": {"labels": ["one", "two"]},
+    }
+    return (json.dumps(record, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+
+
+def pick_raw_photos(folder: Path) -> list[tuple[str, int]]:
+    """実機用の撮影フォルダから、共通の並び順で先頭 3 枚の名前と大きさだけを読む。"""
+    if not folder.is_dir():
+        raise AreaError("撮影フォルダが見つかりません。--photos の場所を確かめてください。")
+    files = [f for f in folder.iterdir() if f.suffix.lower() == RAW_SUFFIX and f.is_file()]
+    if len(files) < 3:
+        raise AreaError(f"RAW（{RAW_SUFFIX}）が {len(files)} 枚しかありません。"
+                        "3 枚以上あるフォルダを指定してください。")
+    files.sort(key=lambda f: records.sort_key(f.name))
+    return [(f.name, f.stat().st_size) for f in files[:3]]
+
+
+def build_files(raw_folder: Path | None) -> dict[str, bytes]:
+    """候補 1 つ分の試験データを「相対パス → 内容」で返す。両候補で同じ内容になる。"""
+    files: dict[str, bytes] = {}
+    if raw_folder is None:
+        for name, letter, color, portrait in SAMPLE_PHOTOS:
+            files[f"photos/{name}"] = jpeg.sample_photo(letter, color, 1616, 1080, portrait)
+        folder = "../photos"
+        chosen = [(n.split("/")[1], len(d)) for n, d in files.items()]
+    else:
+        folder = str(raw_folder)
+        chosen = pick_raw_photos(raw_folder)
+
+    for photo_id, (name, size) in zip((records.ID_A, records.ID_B), chosen):
+        files[f"workspace/photos/{photo_id}.json"] = _photo_record(photo_id, folder, name, size)
+    files["workspace/memos/20270101_1430_a1000000.md"] = records.build_memo(
+        "a1000000-0000-4000-8000-0000000000a1", records.ID_A, "2027-01-01T14:30",
+        "sample-memo-a.md", MEMO_BEFORE)
+    files["workspace/memos/20270101_1432_b1000000.md"] = records.build_memo(
+        "b1000000-0000-4000-8000-0000000000b1", records.ID_B, "2027-01-01T14:32",
+        "sample-memo-b.md", "構図を変える\n")
+
+    note = (SAMPLES / "note-sample.md").read_bytes()
+    files["workspace/notes/sample.md"] = note
+    # 改行が CRLF で、末尾に改行がないノートも保てるかを見る。
+    files["workspace/notes/sample-crlf.md"] = note.replace(b"\n", b"\r\n").removesuffix(b"\r\n")
+    sample = jpeg.sample_photo("S", (120, 90, 130), 800, 600)
+    files["workspace/previews/sample.jpg"] = sample
+    files["faults/broken.jpg"] = sample[:60]  # 画像の大きさを読む前に途切れる
+    files["faults/external-refs.md"] = (SAMPLES / "note-external-refs.md").read_bytes()
+    return files
+
+
+# ---- 試験領域 -------------------------------------------------------------
+
+def _read_marker(out: Path) -> dict | None:
+    path = out / MARKER
+    if not path.is_file():
+        return None
+    try:
+        marker = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError as error:
+        raise AreaError(f"{MARKER} を読み取れません。別の --out を指定してください。") from error
+    if not isinstance(marker, dict) or marker.get("kind") != MARKER_KIND:
+        raise AreaError("この場所は試験領域ではありません。別の --out を指定してください。")
+    if marker.get("format") != FORMAT:
+        raise AreaError("別の版の道具で作った試験領域です。clean で片付けるか、"
+                        "別の --out を指定してください。")
+    return marker
+
+
+def _write_atomic(path: Path, data: bytes) -> None:
+    temp = path.with_name(path.name + ".tmp")
+    temp.write_bytes(data)
+    os.replace(temp, path)
+
+
+def _write_marker(out: Path, marker: dict) -> None:
+    text = json.dumps(marker, ensure_ascii=False, indent=2) + "\n"
+    _write_atomic(out / MARKER, text.encode("utf-8"))
+
+
+def require_area(out: Path) -> dict:
+    marker = _read_marker(out)
+    if marker is None:
+        raise AreaError("試験領域がありません。先に prepare を実行してください。")
+    return marker
+
+
+def resolve_inside(out: Path, relative: str) -> Path:
+    """リンクなどで試験領域の外へ出る書き込みを止める。"""
+    path = out / relative
+    if not path.resolve().is_relative_to(out.resolve()):
+        raise AreaError(f"試験領域の外を指しているため中止しました: {relative}")
+    return path
+
+
+def _overlaps(a: Path, b: Path) -> bool:
+    a, b = a.resolve(), b.resolve()
+    return a.is_relative_to(b) or b.is_relative_to(a)
+
+
+def prepare(out: Path, candidates: tuple[str, ...] = CANDIDATES,
+            raw_folder: Path | None = None) -> dict[str, dict[str, list[str]]]:
+    """試験データを用意する。用意が済んだ候補には二度と書き込まず、違いだけを報告する。"""
+    if raw_folder is not None:
+        raw_folder = raw_folder.resolve()
+        if _overlaps(out, raw_folder):
+            raise AreaError("試験領域と撮影フォルダは、互いに含まない別の場所にしてください。")
+    files = build_files(raw_folder)
+    source = "sample" if raw_folder is None else str(raw_folder)
+
+    if out.exists() and not out.is_dir():
+        raise AreaError("--out と同じ名前のファイルがあります。別の場所を指定してください。")
+    marker = _read_marker(out) if out.exists() else None
+    if marker is None:
+        if out.exists() and any(out.iterdir()):
+            raise AreaError("--out に、この道具が作ったものではないファイルがあります。"
+                            "何も変更していません。空の場所を指定してください。")
+        out.mkdir(parents=True, exist_ok=True)
+        marker = {"kind": MARKER_KIND, "format": FORMAT, "source": source, "complete": []}
+        _write_marker(out, marker)
+    elif marker["source"] != source:
+        raise AreaError("前回と写真の指定が違います。別の --out を指定するか、"
+                        "clean で片付けてからやり直してください。")
+
+    report = {}
+    for candidate in candidates:
+        result: dict[str, list[str]] = {"created": [], "same": [], "changed": [], "missing": []}
+        complete = candidate in marker["complete"]
+        for relative, data in files.items():
+            path = resolve_inside(out, f"{candidate}/{relative}")
+            if path.exists():
+                same = path.is_file() and path.read_bytes() == data
+                result["same" if same else "changed"].append(relative)
+            elif complete:
+                result["missing"].append(relative)
+            else:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                _write_atomic(path, data)
+                result["created"].append(relative)
+        if not complete:
+            marker["complete"].append(candidate)
+            _write_marker(out, marker)
+        report[candidate] = result
+    return report
+
+
+def clean(out: Path, execute: bool) -> list[str]:
+    """目印のある試験領域だけを消す。execute が偽なら、対象を返すだけで何も消さない。"""
+    if not out.exists():
+        return []
+    if out.is_symlink() or out.is_junction():
+        raise AreaError("--out がリンクのため、片付けを中止しました。")
+    if not (out / MARKER).is_file():
+        raise AreaError("目印のない場所なので、何も消していません。")
+    try:
+        kind = json.loads((out / MARKER).read_text(encoding="utf-8")).get("kind")
+    except (ValueError, AttributeError):
+        kind = None
+    if kind != MARKER_KIND:
+        raise AreaError("試験領域の目印ではないため、何も消していません。")
+    names = sorted(p.name for p in out.iterdir())
+    for _, _, filenames in os.walk(out):
+        if any(n.lower().endswith(RAW_SUFFIX) for n in filenames):
+            raise AreaError("試験領域の中に RAW があるため、何も消していません。"
+                            "RAW を別の場所へ移してからやり直してください。")
+    if execute:
+        # 途中で失敗してもやり直せるよう、目印は最後に消す。
+        for child in sorted(out.iterdir(), key=lambda p: p.name == MARKER):
+            if child.is_dir() and not child.is_symlink() and not child.is_junction():
+                shutil.rmtree(child)
+            elif child.is_junction():
+                child.rmdir()
+            else:
+                child.unlink()
+        out.rmdir()
+    return names
+
+
+# ---- 操作後の照合 ---------------------------------------------------------
+
+STAGES = ("initial", "p03", "p05")
+
+
+def verify(out: Path, candidate: str, stage: str) -> list[tuple[str, bool, str]]:
+    """操作の段階ごとに記録を照合し、（項目, 合否, 説明）の一覧を返す。"""
+    marker = require_area(out)
+    if candidate not in marker["complete"]:
+        raise AreaError(f"{candidate} の試験データがありません。先に prepare を実行してください。")
+    raw = None if marker["source"] == "sample" else Path(marker["source"])
+    files = build_files(raw)
+    base = out / candidate
+    results: list[tuple[str, bool, str]] = []
+
+    def check(name: str, action) -> None:
+        try:
+            results.append((name, True, action() or "一致"))
+        except (records.RecordError, OSError, UnicodeDecodeError) as error:
+            # OS の文言には端末のパスが入るので、そのまま出さない
+            detail = ("ファイルを読み取れません" if isinstance(error, OSError) else str(error))
+            results.append((name, False, detail))
+
+    def unchanged(relative: str):
+        def action() -> None:
+            if (base / relative).read_bytes() != files[relative]:
+                raise records.RecordError("生成時の内容から変わっています")
+        return action
+
+    memo_a, memo_b = [n for n in files if n.startswith("workspace/memos/")]
+    edited_memo = stage != "initial"
+
+    def check_memo_a() -> None:
+        expected = files[memo_a]
+        if edited_memo:
+            expected = records.replace_memo_body(expected, MEMO_AFTER)
+        actual = (base / memo_a).read_bytes()
+        records.read_memo(actual)
+        if actual != expected:
+            raise records.RecordError("本文が期待と違うか、本文以外が変わっています")
+
+    def check_search() -> str:
+        memos = [records.read_memo(p.read_bytes())
+                 for p in sorted((base / "workspace/memos").glob("*.md"))]
+        if len(memos) != 2:
+            raise records.RecordError(f"撮影メモは 2 件のはずが {len(memos)} 件です")
+        a, b = [records.ID_A], [records.ID_B]
+        expected = {"光": a if edited_memo else [], "ひかり": [] if edited_memo else a,
+                    "構図": b}
+        for term, ids in expected.items():
+            if records.search_memos(memos, term) != ids:
+                raise records.RecordError(f"「{term}」の検索結果が期待と違います")
+        return "光・構図・ひかりの結果が期待どおり、写真 C はメモなし"
+
+    def check_note(relative: str):
+        def action() -> str:
+            part = records.edited_part(files[relative], (base / relative).read_bytes(),
+                                       NOTE_PARAGRAPH)
+            if part == NOTE_PARAGRAPH:
+                raise records.RecordError("段落が編集されていません")
+            return "編集した段落以外はバイト単位で一致"
+        return action
+
+    check("撮影メモ A", check_memo_a)
+    check("撮影メモ B", unchanged(memo_b))
+    check("少量データの検索", check_search)
+    for relative in files:
+        if relative.startswith("workspace/notes/"):
+            action = check_note(relative) if stage == "p05" else unchanged(relative)
+            check(relative.removeprefix("workspace/"), action)
+        elif relative.startswith(("photos/", "workspace/photos/", "workspace/previews/")):
+            check(relative.removeprefix("workspace/") if raw is None or "json" not in relative
+                  else "写真の情報", unchanged(relative))
+    return results
