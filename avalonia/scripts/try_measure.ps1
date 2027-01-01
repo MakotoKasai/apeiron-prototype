@@ -9,7 +9,7 @@ $PSNativeCommandUseErrorActionPreference = $true
 $measure = Join-Path $Package "measure/measure.py"
 $results = Join-Path $Package "results"
 
-python $measure check --photos $Raw
+python $measure check --photos $Raw --skip-typing
 # 日本語入力のない環境なので、文字入力（B04）は省く
 python $measure redisplay --drive ssd --photos $Raw --data-origin synthetic --runs 1 --skip-typing
 python $measure summary

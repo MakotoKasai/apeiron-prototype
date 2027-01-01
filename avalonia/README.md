@@ -2,7 +2,7 @@
 
 架空の写真に付いた撮影メモと、Markdown のノートを編集・保存する最小構成です。結果は[報告](../docs/reports/avalonia.md)、作者の実機確認は[手順](docs/author-check.md)にあります。
 
-できるのは、RAW（α7R II の `.arw`）の一覧と拡大、撮影メモの本文とノートの原文の編集、手動保存、ノートのプレビューまでです。検索と計測はまだありません。
+できるのは、RAW（α7R II の `.arw`）の一覧と拡大、撮影メモの本文とノートの原文の編集、手動保存、ノートのプレビュー、撮影メモの本文の検索、性能の測定です。
 
 ## 動かす
 
@@ -33,7 +33,7 @@ dotnet tests/Apeiron.Tests/bin/Release/net10.0/Apeiron.Tests.dll
 py avalonia/scripts/package.py
 ~~~
 
-`local/avalonia-dist/` に ZIP ができます。変更をコミットしていないと中止します。受け取った ZIP の中身は、`py avalonia/scripts/inspect_package.py <ZIP> <作り直した ZIP>` で、NuGet の部品と作り直したものに照合できます。通信の観察（[observe.ps1](scripts/observe.ps1)）は GitHub Actions の Windows だけで動かします。
+`local/avalonia-dist/` に ZIP ができます。変更をコミットしていないと中止します。性能の測定に使う道具（[measure.py](scripts/measure.py) と共通の集計）と、架空の 10 万件も入ります。受け取った ZIP の中身は、`py avalonia/scripts/inspect_package.py <ZIP> <作り直した ZIP>` で、NuGet の部品と作り直したものに照合できます。通信の観察（[observe.ps1](scripts/observe.ps1)）は GitHub Actions の Windows だけで動かします。
 
 ## 読む順番
 
@@ -48,5 +48,7 @@ py avalonia/scripts/package.py
 | [RecordDocument.cs](src/Apeiron.Core/RecordDocument.cs)・[TextCodec.cs](src/Apeiron.Core/TextCodec.cs) | 編集しない部分と改行を、バイト単位で保つ |
 | [Workspace.cs](src/Apeiron.Core/Workspace.cs)・[RecordIndex.cs](src/Apeiron.Core/RecordIndex.cs) | 正本の読み取りと、作り直せる索引 |
 | [PreviewImages.cs](src/Apeiron.Core/PreviewImages.cs)・[NotePreview.cs](src/Apeiron.App/NotePreview.cs) | 表示してよい画像の判定と、プレビュー |
+| [Measurement.cs](src/Apeiron.App/Measurement.cs)・[Keyboard.cs](src/Apeiron.App/Keyboard.cs)・[measure.py](scripts/measure.py) | 性能の測定。キーを送り、描画が終わった時刻を記録する。通常の起動では動かない |
+| [LargeSearch.cs](src/Apeiron.Core/LargeSearch.cs) | 架空の 10 万件の検索（通常の検索は RecordIndex.cs） |
 | [ImeReconversion.cs](src/Apeiron.App/ImeReconversion.cs) | Avalonia にない、確定後の再変換への対応 |
 | [ImeClause.cs](src/Apeiron.App/ImeClause.cs) | 技術検証：変換中の、操作中の文節の表示 |

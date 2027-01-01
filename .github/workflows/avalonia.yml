@@ -82,12 +82,6 @@ jobs:
         run: |
           $package = (Get-ChildItem "$env:RUNNER_TEMP/extracted" -Directory).FullName
           avalonia/scripts/try_measure.ps1 -Package $package -Raw (Join-Path ([IO.Path]::GetTempPath()) "apeiron-fake-raw")
-      - name: 日本語入力を入れて、文字入力の測定が動くかを試す
-        timeout-minutes: 8
-        continue-on-error: true
-        run: |
-          $package = (Get-ChildItem "$env:RUNNER_TEMP/extracted" -Directory).FullName
-          avalonia/scripts/try_typing.ps1 -Package $package -Raw (Join-Path ([IO.Path]::GetTempPath()) "apeiron-fake-raw")
       - name: 観察の結果を保存する
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import argparse
+import csv
 import ctypes
 import json
 import re
@@ -108,6 +109,14 @@ PASS, SEARCH, OPEN = step("pass"), step("search"), step("open")
 AUTO = step("B03")
 
 
+def conditions_of(package: Package, args: argparse.Namespace, drive: str, phase: str, run: int) -> dict[str, str]:
+    return {
+        "data_origin": args.data_origin, "commit": package.commit, "build": "release", "os": os_name(),
+        "drive": drive, "phase": phase, "os_cache": "after_reboot" if phase == "initial" else "warm",
+        "run": str(run),
+    }
+
+
 def typing_steps() -> list[dict]:
     return [step("B04", InputKind=kind, Loading=loading)
             for kind in ("composing", "committed") for loading in (False, True)]
@@ -123,11 +132,7 @@ def measure_run(package: Package, args: argparse.Namespace, phase: str, run: int
         print(f"{run} 回目は記録があるので飛ばします（{target.name}）")
         return
     initial = phase == "initial"
-    conditions = {
-        "data_origin": args.data_origin, "commit": package.commit, "build": "release", "os": os_name(),
-        "drive": args.drive, "phase": phase, "os_cache": "after_reboot" if initial else "warm",
-        "run": str(run),
-    }
+    conditions = conditions_of(package, args, args.drive, phase, run)
     delay, repeat = args.hold
     launches: list[tuple[str, list[dict], int]] = [
         ("起動・一覧・切り替え", [step("B01"), step("B02"), AUTO, PASS, SEARCH], 2)]
@@ -169,17 +174,29 @@ def measure_run(package: Package, args: argparse.Namespace, phase: str, run: int
 
 
 def cmd_check(package: Package, args: argparse.Namespace) -> None:
-    """測る前の試し。フォルダを開き、取り出した JPEG の一覧を作る。"""
+    """測る前の試し。取り出した JPEG の一覧を作り、日本語入力を自動で打てるかを確かめる。記録は残さない。"""
     package.results.mkdir(exist_ok=True)
     target = package.results / "avalonia-extract.csv"
     log = package.results / "check.csv"
-    result = launch(package, args, log, {}, [OPEN, step("extract")])
+    conditions = conditions_of(package, args, "ssd", "redisplay", 1)
+    result = launch(package, args, log, conditions, [OPEN, step("extract")])
     log.unlink()
     log.with_suffix(".extract.csv").replace(target)
     missing = target.read_text(encoding="utf-8-sig").count(",missing,")
     delay, repeat = args.hold
     print(f"写真 {result['photos']} 枚。取り出せない写真 {missing} 枚")
     print(f"長押しは、開始待ち {delay} ms・間隔 {repeat} ms で測ります（Windows の設定）")
+    if args.skip_typing:
+        return
+    print("続けて、日本語入力を 1 分ほど試します", flush=True)
+    launch(package, args, log, conditions, [OPEN, *(
+        step("B04", InputKind=kind, RepeatMs=250) for kind in ("composing", "committed"))])
+    with log.open(encoding="utf-8-sig", newline="") as file:
+        bad = sum(row["status"] != "ok" for row in csv.DictReader(file))
+    log.unlink()
+    if bad:
+        raise MeasureError(f"日本語入力の試しで、40 回のうち {bad} 回を記録できませんでした")
+    print("日本語入力の試し 40 回とも記録できました。準備はできています")
 
 
 def cmd_redisplay(package: Package, args: argparse.Namespace) -> None:
@@ -261,12 +278,12 @@ def main(argv: list[str] | None = None) -> int:
                                  help="写真を表示する領域の大きさ（ピクセル）")
             command.add_argument("--hold", type=int, nargs=2, metavar=("開始待ち", "間隔"),
                                  help="長押しの値（ms）。省くと Windows の設定")
-        if name in ("redisplay", "initial"):
-            command.add_argument("--drive", choices=("ssd", "hdd"), required=True)
-            # 自動試験だけで使う
+            # 次の 3 つは自動試験だけで使う
             command.add_argument("--data-origin", default="measured", help=argparse.SUPPRESS)
             command.add_argument("--runs", type=int, default=RUNS, help=argparse.SUPPRESS)
             command.add_argument("--skip-typing", action="store_true", help=argparse.SUPPRESS)
+        if name in ("redisplay", "initial"):
+            command.add_argument("--drive", choices=("ssd", "hdd"), required=True)
     args = parser.parse_args(argv)
     try:
         package = Package(ROOT)
@@ -275,9 +292,8 @@ def main(argv: list[str] | None = None) -> int:
                 raise MeasureError("写真のフォルダが見つかりません")
             args.photos = args.photos.resolve()
             args.hold = tuple(args.hold or key_repeat())
-            if args.command != "check":
-                print("5 秒後に始めます。終わるまで、キーボードとマウスに触らないでください", flush=True)
-                time.sleep(5)
+            print("5 秒後に始めます。終わるまで、キーボードとマウスに触らないでください", flush=True)
+            time.sleep(5)
         args.function(package, args)
         return 0
     except MeasureError as error:
