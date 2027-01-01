@@ -1,0 +1,3 @@
+* text=auto eol=lf
+# 見本はバイト単位で比較するため、取得時に改行を変えない
+shared/test-data/samples/* -text

@@ -1,0 +1,13 @@
+# 生成した試験領域・実測値・写真は公開しない
+/work/
+/local/
+__pycache__/
+*.pyc
+*.sqlite3
+*.sqlite3-*
+*.arw
+*.ARW
+*.mp4
+*.mov
+*.MP4
+*.MOV
