@@ -52,8 +52,9 @@ public partial class MainWindow : Window
         });
         _previewTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
         _previewTimer.Tick += (_, _) => ShowPreview();
-        ImeReconversion.Attach(this, Editor);
+        // Avalonia は最後に加えた処理の戻り値だけを使うので、IME に答えを返す再変換を最後にする
         ImeClause.Attach(this, Editor, ShowComposition);
+        ImeReconversion.Attach(this, Editor);
         ShowState("");
     }
 

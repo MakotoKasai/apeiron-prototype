@@ -245,13 +245,23 @@ public class SaveTests(ITestOutputHelper output)
         var file = new RecordFile(kind, name);
         var path = area.PathOf(file.RelativePath);
         var external = (byte[])[.. area.Bytes(file.RelativePath), .. "遅れて書いた\n"u8];
+        FileStream Writer() => new(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
+
+        // 保存の前から書き込み中なら、置き換えずに失敗を知らせる
         var session = new EditSession(area.Open(), file) { Text = "編集\n" };
-        using (var writer = new FileStream(path, FileMode.Open, FileAccess.Write,
-                   FileShare.ReadWrite | FileShare.Delete))
+        using (Writer())
+            Assert.Equal(SaveStatus.Failed, session.Save().Status);
+        Assert.Equal((true, "編集\n"), (session.IsDirty, session.Text));
+
+        // 一致を確かめた後に書き込みを始めたら、退避した実物を元へ戻して競合にする
+        FileStream? writer = null;
+        session = new EditSession(area.Open(), file, at =>
         {
-            Assert.Equal(SaveStatus.Conflict, session.Save().Status);
-            writer.Write(external);
-        }
+            if (at == SavePoint.BeforeReplace) writer ??= Writer();
+        }) { Text = "編集\n" };
+        var status = session.Save().Status;
+        using (writer) writer!.Write(external);
+        Assert.Equal(SaveStatus.Conflict, status);
         Assert.Equal(external, File.ReadAllBytes(path));
         Assert.EndsWith("編集\n", area.Text($"{Stem(file)}.conflict-1.md"));
         Assert.DoesNotContain(area.Names(file.Folder), n => n.EndsWith(".tmp"));
