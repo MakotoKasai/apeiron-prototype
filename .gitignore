@@ -1,0 +1,33 @@
+# 生成した試験領域・実測値・写真は公開しない
+/work/
+/local/
+__pycache__/
+*.pyc
+*.sqlite3
+*.sqlite3-*
+# RAW（大文字・小文字を問わない）
+*.[aA][rR][wW]
+*.[aA][rR][qQ]
+*.[sS][rR]2
+*.[sS][rR][fF]
+*.[dD][nN][gG]
+*.[nN][eE][fF]
+*.[nN][rR][wW]
+*.[cC][rR]2
+*.[cC][rR]3
+*.[cC][rR][wW]
+*.[rR][aA][fF]
+*.[oO][rR][fF]
+*.[rR][wW]2
+*.[pP][eE][fF]
+*.[sS][rR][wW]
+*.[rR][aA][wW]
+*.[rR][wW][lL]
+*.[iI][iI][qQ]
+*.3[fF][rR]
+*.[fF][fF][fF]
+*.[xX]3[fF]
+# 録画
+*.[mM][pP]4
+*.[mM][oO][vV]
+*.[mM]4[vV]

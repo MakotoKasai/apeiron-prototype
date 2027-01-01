@@ -1,0 +1,46 @@
+name: 共通部分
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - name: 自動試験（データ・シナリオ・用紙）
+        run: python -m unittest discover -v -s shared/test-data/tests
+      - name: 自動試験（集計）
+        run: python -m unittest discover -v -s benchmarks/tests
+      - name: README の手順を 2 回実行する
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          foreach ($i in 1..2) {
+            python shared/test-data/testdata.py prepare
+            python shared/test-data/testdata.py search-db
+            python shared/test-data/testdata.py verify
+          }
+          python benchmarks/summarize.py benchmarks/sample/trials-synthetic.csv --plan benchmarks/sample/plan-synthetic.csv
+          python shared/test-data/testdata.py clean
+          python shared/test-data/testdata.py clean --yes
+          if (Test-Path work) { throw "work が残っています" }
+      - name: 生成と試験で Git の対象が変わらないことを確かめる
+        run: |
+          $changes = git status --porcelain
+          if ($changes) { $changes; exit 1 }
