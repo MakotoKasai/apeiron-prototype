@@ -1,3 +1,6 @@
+using System.Buffers.Binary;
+using System.Security.Cryptography;
+
 namespace Apeiron.Core;
 
 /// <summary>保存の途中の位置。試験で、この位置で止める・失敗させる・外部の変更を割り込ませる。</summary>
@@ -46,7 +49,7 @@ public static class SafeFile
                 // 待ってやり直す間にも外部で変わり得るので、置き換えるたびに確かめる
                 if (!IsSame(path, loaded)) return null;
                 at?.Invoke(SavePoint.BeforeReplace);
-                return Swap(temp, path);
+                return Swap(temp, path, loaded, updated);
             });
         }
         catch
@@ -73,11 +76,14 @@ public static class SafeFile
     /// 置き換えて、それまでの実物を退避した場所を返す。元のファイルがなければ、作らずに null を返す。
     /// 退避先は競合ファイルの一時ファイルの名前にし、途中で止まっても片付けで消されないようにする。
     /// </summary>
-    private static string? Swap(string temp, string path)
+    private static string? Swap(string temp, string path, byte[] loaded, byte[] updated)
     {
         var folder = Path.GetDirectoryName(path)!;
-        var kept = Path.Combine(folder,
-            ConflictNames.Next(Path.GetFileName(path), UsedNames(folder)) + ".tmp");
+        var used = UsedNames(folder);
+        var name = KeptName(path, temp, loaded, updated);
+        // 同じ名前が残っていたら上書きせず、普通の番号にする（自動では復旧しない）
+        if (used.Contains(name)) name = ConflictNames.Next(Path.GetFileName(path), used);
+        var kept = Path.Combine(folder, name + ".tmp");
         try
         {
             File.Replace(temp, path, kept, ignoreMetadataErrors: true);
@@ -90,6 +96,21 @@ public static class SafeFile
             if (error is FileNotFoundException && !Path.Exists(path)) return null;
             throw;
         }
+    }
+
+    /// <summary>
+    /// 退避した旧版の名前。番号を、旧版・新版の中身と一時ファイルの書き込み時刻から計算する。復旧するときに
+    /// 計算し直して一致すれば、同じ保存で残った完全な旧版だと分かる。競合ファイルの番号は 1 から順なので、
+    /// 39 桁のこの番号と重ならない。
+    /// </summary>
+    private static string KeptName(string path, string temp, byte[] loaded, byte[] updated)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        hash.AppendData(SHA256.HashData(loaded));
+        hash.AppendData(SHA256.HashData(updated));
+        hash.AppendData(BitConverter.GetBytes(File.GetLastWriteTimeUtc(temp).Ticks));
+        var number = BinaryPrimitives.ReadUInt128LittleEndian(hash.GetHashAndReset()) | UInt128.One << 127;
+        return $"{Path.GetFileNameWithoutExtension(path)}.conflict-{number}.md";
     }
 
     /// <summary>書き込み中の相手がいないことも確かめて、同じ内容のときだけ消す。</summary>
@@ -153,26 +174,30 @@ public static class SafeFile
     /// <summary>
     /// 置き換えの途中で止まって正本の名前だけが消えていたら、退避してある旧版を戻す。OS の置き換えは
     /// 「正本を退避」「一時ファイルを正本に」の順なので、その間で強制終了すると両方が残る。
-    /// 一時ファイルがないときは外部での削除とみなし、候補が 1 つでなければ推測しない。
+    /// 戻すのは、<see cref="KeptName"/> で同じ保存の完全な旧版と確かめられたときだけ。それ以外は
+    /// どのファイルにも触れず、Recovered を false にして返す。
     /// </summary>
-    internal static IReadOnlyList<string> RecoverInterrupted(string folder)
+    internal static IReadOnlyList<(string Original, bool Recovered)> RecoverInterrupted(string folder)
     {
-        var recovered = new List<string>();
-        foreach (var temp in NamesIn(folder).ToList())
+        var results = new List<(string, bool)>();
+        foreach (var tempName in NamesIn(folder).ToList())
         {
-            if (!temp.EndsWith(".md.tmp", StringComparison.OrdinalIgnoreCase)) continue;
-            var original = temp[..^4];
-            var path = Path.Combine(folder, original);
-            if (Path.Exists(path)) continue;
+            if (!tempName.EndsWith(".md.tmp", StringComparison.OrdinalIgnoreCase)) continue;
+            var original = tempName[..^4];
+            var (path, temp) = (Path.Combine(folder, original), Path.Combine(folder, tempName));
+            var known = new HashSet<string> { original };
+            bool IsKept(string n) => n.EndsWith(".md.tmp", StringComparison.OrdinalIgnoreCase)
+                                     && ConflictNames.OriginalOf(n[..^4], known) is not null;
+            if (Path.Exists(path) || !NamesIn(folder).Any(IsKept)) continue;
             using var _ = SaveLock.Acquire(path);
-            var kept = NamesIn(folder).Where(n =>
-                n.EndsWith(".md.tmp", StringComparison.OrdinalIgnoreCase)
-                && ConflictNames.OriginalOf(n[..^4], new HashSet<string> { original }) is not null).ToList();
-            if (kept.Count != 1 || Path.Exists(path) || !File.Exists(Path.Combine(folder, temp))) continue;
-            File.Move(Path.Combine(folder, kept[0]), path, overwrite: false);
-            recovered.Add(original);
+            if (Path.Exists(path) || !File.Exists(temp)) continue; // 待つ間に保存が終わった
+            var updated = File.ReadAllBytes(temp);
+            var kept = NamesIn(folder).Where(IsKept).FirstOrDefault(n =>
+                n[..^4] == KeptName(path, temp, File.ReadAllBytes(Path.Combine(folder, n)), updated));
+            if (kept is not null) File.Move(Path.Combine(folder, kept), path, overwrite: false);
+            results.Add((original, kept is not null));
         }
-        return recovered;
+        return results;
     }
 
     /// <summary>
@@ -209,16 +234,17 @@ public static class SafeFile
         var folder = Path.GetDirectoryName(path)!;
         var temp = CreateConflictTemp(folder, Path.GetFileName(path), content, at);
         at?.Invoke(SavePoint.ConflictWritten);
-        return Publish(temp, path);
+        return Publish(temp, path, Path.GetFileName(temp)[..^4]);
     }
 
-    /// <summary>書き終えた一時ファイルに、競合ファイルの正式な名前を付ける。</summary>
-    private static string Publish(string temp, string path)
+    /// <summary>
+    /// 書き終えた一時ファイルに、競合ファイルの正式な名前を付ける。name がなければ空き番号を使う。
+    /// </summary>
+    private static string Publish(string temp, string path, string? name = null)
     {
         var folder = Path.GetDirectoryName(path)!;
         var original = Path.GetFileName(path);
-        var name = Path.GetFileName(temp)[..^4];
-        if (name == original) name = ConflictNames.Next(original, UsedNames(folder));
+        name ??= ConflictNames.Next(original, UsedNames(folder));
         for (var attempt = 0; attempt < MaxConflictNumber; attempt++)
         {
             var target = Path.Combine(folder, name);

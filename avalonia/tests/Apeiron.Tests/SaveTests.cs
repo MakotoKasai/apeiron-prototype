@@ -72,8 +72,9 @@ public class SaveTests(ITestOutputHelper output)
             var workspace = area.Open();
             Assert.Equal(after, workspace.Read(file).Loaded);
             // 退避したものが外部の変更かもしれないので、自動では消さずに知らせる
-            Assert.Equal(before, area.Bytes($"{Stem(file)}.conflict-1.md.tmp"));
-            Assert.Contains(workspace.Scan().Warnings, w => w.Contains(".conflict-1.md.tmp"));
+            var kept = Assert.Single(area.Names(file.Folder), n => n.EndsWith(".tmp"));
+            Assert.Equal(before, area.Bytes($"{file.Folder}/{kept}"));
+            Assert.Contains(workspace.Scan().Warnings, w => w.Contains(kept));
             Assert.Equal(SaveStatus.Saved, new EditSession(workspace, file) { Text = "次の保存\n" }.Save().Status);
         }
         output.WriteLine($"{kind} Swapped: {KillsPerPoint} 回とも新版。退避した旧版も残る");
@@ -267,27 +268,92 @@ public class SaveTests(ITestOutputHelper output)
         Assert.DoesNotContain(area.Names(file.Folder), n => n.EndsWith(".tmp"));
     }
 
+    /// <summary>
+    /// OS の置き換えは「正本を退避」「一時ファイルを正本に」の順。その間で止まった状態を、実際の保存で
+    /// 残ったファイルから作る。退避した旧版の名前を返す。
+    /// </summary>
+    private static string InterruptReplace(TestArea area, RecordFile file, string text)
+    {
+        var path = area.PathOf(file.RelativePath);
+        var before = area.Names(file.Folder);
+        var session = new EditSession(area.Open(), file, at =>
+        {
+            if (at == SavePoint.Swapped) throw new IOException("stopped");
+        }) { Text = text };
+        Assert.Equal(SaveStatus.Failed, session.Save().Status);
+        File.Move(path, path + ".tmp");
+        return Assert.Single(area.Names(file.Folder).Except(before), n => n != file.Name + ".tmp");
+    }
+
+    private static void AssertNotRecovered(TestArea area, RecordFile file)
+    {
+        var before = area.Names(file.Folder).ToDictionary(n => n, n => area.Text($"{file.Folder}/{n}"));
+        var warnings = area.Open().Scan().Warnings;
+        Assert.False(File.Exists(area.PathOf(file.RelativePath)));
+        Assert.DoesNotContain(warnings, w => w.Contains("元に戻しました"));
+        Assert.Contains(warnings, w => w.Contains("自動では戻していません") && w.Contains(file.RelativePath));
+        Assert.Equal(before, area.Names(file.Folder).ToDictionary(n => n, n => area.Text($"{file.Folder}/{n}")));
+    }
+
     [Theory, MemberData(nameof(Records))]
     public void 置き換えの途中で止まり正本の名前が消えていたら_開くときに旧版を戻す(RecordKind kind, string name)
     {
         using var area = new TestArea();
         var file = new RecordFile(kind, name);
-        var path = area.PathOf(file.RelativePath);
         var old = area.Bytes(file.RelativePath);
-        // OS の置き換えは「正本を退避」「一時ファイルを正本に」の順。その間で止まった状態を作る
-        File.WriteAllText(path + ".tmp", "新版");
-        File.Move(path, area.PathOf($"{Stem(file)}.conflict-1.md.tmp"));
+        InterruptReplace(area, file, "新版\n");
 
         var contents = area.Open().Scan();
-        Assert.Equal(old, File.ReadAllBytes(path));
+        Assert.Equal(old, area.Bytes(file.RelativePath));
         Assert.Contains(contents.Warnings, w => w.Contains("元に戻しました") && w.Contains(file.RelativePath));
         Assert.Equal((2, 2), (contents.Memos.Count, contents.Notes.Count));
+    }
 
-        // 外部で削除されただけなら、戻さない
-        File.Delete(path + ".tmp");
-        File.Move(path, area.PathOf($"{Stem(file)}.conflict-1.md.tmp"));
-        area.Open();
-        Assert.False(File.Exists(path));
+    [Theory, MemberData(nameof(Records))]
+    public async Task 別々の保存で残った書きかけの競合ファイルを_旧版として戻さない(RecordKind kind, string name)
+    {
+        using var area = new TestArea();
+        var file = new RecordFile(kind, name);
+        var path = area.PathOf(file.RelativePath);
+        var session = new EditSession(area.Open(), file, at =>
+        {
+            if (at == SavePoint.WritingConflict) throw new IOException("stopped");
+        }) { Text = "abcdefgh\n" };
+        File.AppendAllText(path, "new external\n");
+        Assert.Equal(SaveStatus.Failed, session.Save().Status); // 競合ファイルが書きかけで残る
+        await KillAt(area, file, SavePoint.WritingTemp, "別の保存\n");
+        File.Delete(path);
+        AssertNotRecovered(area, file);
+    }
+
+    [Theory, MemberData(nameof(Records))]
+    public void 退避した旧版か一時ファイルが保存したときと違えば_戻さずに知らせる(RecordKind kind, string name)
+    {
+        var file = new RecordFile(kind, name);
+        foreach (var change in new Action<string, string>[]
+                 {
+                     (kept, _) => File.AppendAllText(kept, "x"),
+                     (_, temp) => File.AppendAllText(temp, "x"),
+                     // 中身が同じでも、別の保存で書かれた一時ファイル
+                     (_, temp) => File.SetLastWriteTimeUtc(temp, File.GetLastWriteTimeUtc(temp).AddSeconds(2)),
+                 })
+        {
+            using var area = new TestArea();
+            var kept = InterruptReplace(area, file, "新版\n");
+            change(area.PathOf($"{file.Folder}/{kept}"), area.PathOf(file.RelativePath + ".tmp"));
+            AssertNotRecovered(area, file);
+        }
+    }
+
+    [Theory, MemberData(nameof(Records))]
+    public void 外部で削除されただけなら_退避した旧版が残っていても戻さない(RecordKind kind, string name)
+    {
+        using var area = new TestArea();
+        var file = new RecordFile(kind, name);
+        InterruptReplace(area, file, "新版\n");
+        File.Delete(area.PathOf(file.RelativePath + ".tmp")); // 置き換えは終わり、その後で正本が消された
+        Assert.DoesNotContain(area.Open().Scan().Warnings, w => w.Contains("元に戻しました"));
+        Assert.False(File.Exists(area.PathOf(file.RelativePath)));
     }
 
     [Theory, MemberData(nameof(Records))]

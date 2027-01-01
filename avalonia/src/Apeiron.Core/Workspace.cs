@@ -80,7 +80,10 @@ public sealed class Workspace
             try
             {
                 _openWarnings.AddRange(SafeFile.RecoverInterrupted(IOPath.Combine(Root, folder))
-                    .Select(name => $"保存の途中で止まっていた記録を、保存する前の内容で元に戻しました：{folder}/{name}"));
+                    .Select(r => r.Recovered
+                        ? $"保存の途中で止まっていた記録を、保存する前の内容で元に戻しました：{folder}/{r.Original}"
+                        : $"{folder}/{r.Original} が見つからず、保存の途中で残った一時ファイルがあります。元の内容と"
+                          + "確かめられないため、自動では戻していません。下の一時ファイルを確かめてください"));
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
