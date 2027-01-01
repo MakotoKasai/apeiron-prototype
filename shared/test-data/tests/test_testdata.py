@@ -113,6 +113,21 @@ class PrepareTest(AreaCase):
             area.prepare(self.out)
         self.assertEqual(list(outside.iterdir()), [])
 
+    def test_temporary_file_does_not_follow_link(self):
+        outside = self.root / "外のファイル.txt"
+        outside.write_bytes("残す".encode())
+        area.prepare(self.out, ("avalonia",))
+        photos = self.out / "tauri/photos"
+        photos.mkdir(parents=True)
+        os.link(outside, photos / "sample-b.jpg.tmp")
+        try:
+            os.symlink(outside, photos / "sample-a.jpg.tmp")
+        except OSError:
+            pass  # リンクを作れない環境でも、ハードリンクの確認は行う
+        area.prepare(self.out)
+        self.assertEqual(outside.read_bytes(), "残す".encode())
+        self.assertEqual(len(list(photos.iterdir())), 3)
+
     def test_raw_folder_is_only_read(self):
         folder = self.raw_folder(["_b.ARW", "A10.arw", "a2.ARW", "C.ARW", "x.jpg"])
         before = {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in folder.iterdir()}

@@ -107,7 +107,10 @@ def _read_marker(out: Path) -> dict | None:
 
 def _write_atomic(path: Path, data: bytes) -> None:
     temp = path.with_name(path.name + ".tmp")
-    temp.write_bytes(data)
+    # 残っていた一時ファイルがリンクでも、リンク先へは書かない
+    temp.unlink(missing_ok=True)
+    with temp.open("xb") as file:
+        file.write(data)
     os.replace(temp, path)
 
 
