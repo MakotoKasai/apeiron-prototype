@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="src/Apeiron.Core/Apeiron.Core.csproj" />
+  <Project Path="src/Apeiron.App/Apeiron.App.csproj" />
+  <Project Path="tests/Apeiron.Probe/Apeiron.Probe.csproj" />
+  <Project Path="tests/Apeiron.Tests/Apeiron.Tests.csproj" />
+</Solution>
