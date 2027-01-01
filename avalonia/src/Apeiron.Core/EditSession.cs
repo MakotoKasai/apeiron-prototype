@@ -39,6 +39,7 @@ public sealed class EditSession
         {
             var updated = Document.Build(Text);
             var path = _workspace.PathForWriting(File);
+            using var _ = SaveLock.Acquire(path);
             if (SafeFile.TryReplace(path, Document.Loaded, updated, _at))
             {
                 Document = RecordDocument.Parse(File.Kind, updated);
@@ -53,6 +54,10 @@ public sealed class EditSession
         catch (RecordException error)
         {
             return Failed(error.Message);
+        }
+        catch (SaveBusyException)
+        {
+            return Failed("ほかの画面が同じファイルを保存しています。少し待ってから保存し直してください");
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {

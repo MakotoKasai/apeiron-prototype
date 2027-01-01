@@ -25,6 +25,18 @@ public sealed class Workspace
 {
     private const string Marker = ".apeiron-test-area.json";
 
+    /// <summary>
+    /// 試験データとして用意した記録の名前（shared/test-data/area.py と同じ）。元のファイルが外部で
+    /// 削除されていても、その競合ファイルを見分けるために使う。
+    /// </summary>
+    public static readonly string[] KnownRecords =
+    [
+        "memos/20270101_1430_a1000000.md", "memos/20270101_1432_b1000000.md",
+        "notes/sample.md", "notes/sample-crlf.md", "notes/external-refs.md",
+    ];
+
+    private readonly List<string> _openWarnings = [];
+
     public string Root { get; }
     public string PhotoFolder { get; }
     public PreviewImages Previews { get; }
@@ -55,7 +67,26 @@ public sealed class Workspace
                 + "prepare で作った avalonia/workspace を指定してください");
         if (PathGuard.HasLink(area, "avalonia/workspace") || PathGuard.HasLink(area, "avalonia/photos"))
             throw new RecordException("試験領域の中にリンクがあるため、開けません");
-        return new Workspace(root);
+        var workspace = new Workspace(root);
+        workspace.RecoverInterrupted();
+        return workspace;
+    }
+
+    private void RecoverInterrupted()
+    {
+        foreach (var folder in new[] { "memos", "notes" })
+        {
+            if (PathGuard.HasLink(Root, folder)) continue; // 読むときに知らせる
+            try
+            {
+                _openWarnings.AddRange(SafeFile.RecoverInterrupted(IOPath.Combine(Root, folder))
+                    .Select(name => $"保存の途中で止まっていた記録を、保存する前の内容で元に戻しました：{folder}/{name}"));
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                _openWarnings.Add($"{folder}/ に、保存の途中で止まった記録が残っている可能性があります");
+            }
+        }
     }
 
     public RecordDocument Read(RecordFile file)
@@ -82,7 +113,7 @@ public sealed class Workspace
     /// <summary>正本をすべて読む。読めない記録は除き、理由を Warnings に入れて続ける。</summary>
     public WorkspaceContents Scan()
     {
-        var warnings = new List<string>();
+        var warnings = new List<string>(_openWarnings);
         var photos = ScanPhotos(warnings);
         var memos = new List<MemoEntry>();
         foreach (var file in ScanRecords(RecordKind.Memo, warnings))
@@ -113,12 +144,14 @@ public sealed class Workspace
             return [];
         }
         var names = NamesIn(IOPath.Combine(Root, folder), warnings, folder);
+        var originals = names.Concat(KnownRecords.Where(r => r.StartsWith(folder + "/", StringComparison.Ordinal))
+            .Select(r => r[(folder.Length + 1)..])).ToHashSet(StringComparer.Ordinal);
         var records = new List<RecordFile>();
         foreach (var name in names.Order(StringComparer.Ordinal))
         {
             if (name.EndsWith(".md.tmp", StringComparison.OrdinalIgnoreCase))
                 warnings.Add($"保存の途中で残った一時ファイル：{folder}/{name}");
-            else if (ConflictNames.OriginalOf(name, names) is { } original)
+            else if (ConflictNames.OriginalOf(name, originals) is { } original)
                 warnings.Add($"競合ファイル：{folder}/{name}（元は {original}）");
             else if (name.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
                 records.Add(new RecordFile(kind, name));
