@@ -3,6 +3,7 @@ using Apeiron.Core;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
+using Avalonia.Layout;
 using Avalonia.Media;
 using Markdig;
 using Markdig.Syntax;
@@ -76,6 +77,8 @@ internal static class NotePreview
 
     private sealed class Renderer(PreviewImages images, string noteFolder, Dictionary<string, LoadedImage> loaded)
     {
+        private const double TextSize = 15;
+
         public void Blocks(IEnumerable<Block> blocks, Panel target)
         {
             foreach (var block in blocks) Add(block, target);
@@ -128,17 +131,24 @@ internal static class NotePreview
                 Grid.SetColumn(content, 1);
                 target.Children.Add(new Grid
                 {
-                    ColumnDefinitions = new ColumnDefinitions("28,*"),
-                    Children =
-                    {
-                        new TextBlock { Text = list.IsOrdered ? $"{number++}." : "・" }, content,
-                    },
+                    ColumnDefinitions = new ColumnDefinitions("Auto,*"),
+                    Children = { list.IsOrdered ? Number(number++) : Bullet(), content },
                 });
             }
         }
 
+        private static TextBlock Number(int number) =>
+            new() { Text = $"{number}.", FontSize = TextSize, Margin = new Thickness(4, 0, 6, 0) };
+
+        /// <summary>書体によって大きさや余白が変わらないよう、「・」の文字ではなく図形で描く。</summary>
+        private static Avalonia.Controls.Shapes.Ellipse Bullet() => new()
+        {
+            Width = 7, Height = 7, Fill = Brushes.Black, Margin = new Thickness(5, 7, 7, 0),
+            VerticalAlignment = VerticalAlignment.Top,
+        };
+
         /// <summary>文字は 1 つの部品にまとめ、画像があればその前後で分ける。</summary>
-        private void Paragraph(ContainerInline? inlines, Panel target, double size = 15,
+        private void Paragraph(ContainerInline? inlines, Panel target, double size = TextSize,
             FontWeight weight = FontWeight.Normal)
         {
             SelectableTextBlock? text = null;

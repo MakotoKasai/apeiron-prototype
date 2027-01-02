@@ -65,6 +65,7 @@
                        AutomationProperties.Name="編集欄" />
               <!-- [[ の後に出るノートの候補。入力の対象を編集欄から移さないよう、窓を分けずに重ねる -->
               <Border x:Name="LinkPanel" IsVisible="False" Width="300" HorizontalAlignment="Left"
+                      RenderTransformOrigin="0,0"
                       VerticalAlignment="Top" Background="White" BorderBrush="#888888" BorderThickness="1">
                 <StackPanel>
                   <ListBox x:Name="LinkChoices" MaxHeight="160" Focusable="False"

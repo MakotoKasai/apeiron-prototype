@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.VisualTree;
 
 namespace Apeiron.App;
@@ -33,7 +34,10 @@ internal sealed partial class LinkCompletion
         editor.TemplateApplied += (_, e) =>
         {
             _presenter = e.NameScope.Find<TextPresenter>("PART_TextPresenter");
-            if (_presenter is not null) _presenter.PropertyChanged += OnPresenterChanged;
+            if (_presenter is null) return;
+            _presenter.PropertyChanged += OnPresenterChanged;
+            // 変換を確定した直後などは、文字の配置がまだ決まっていない。決まってから場所を合わせる
+            _presenter.LayoutUpdated += (_, _) => { if (_panel.IsVisible) Place(); };
         };
         editor.AddHandler(InputElement.KeyDownEvent, OnKeyDown, RoutingStrategies.Tunnel);
         editor.AddHandler(InputElement.KeyUpEvent, (_, e) =>
@@ -102,7 +106,7 @@ internal sealed partial class LinkCompletion
         }
         _start = found.Start;
         _panel.IsVisible = true;
-        Place();
+        _presenter?.InvalidateArrange(); // 配置が変わらない場合も、場所を合わせ直す
     }
 
     public void Close()
@@ -117,12 +121,12 @@ internal sealed partial class LinkCompletion
         if (_presenter is null || _panel.GetVisualParent() is not Visual parent) return;
         var caret = _presenter.TextLayout.HitTestTextPosition(_editor.CaretIndex);
         if (_presenter.TranslatePoint(caret.BottomLeft, parent) is not { } below) return;
-        _panel.Measure(Size.Infinity);
-        var size = _panel.DesiredSize;
+        var size = _panel.Bounds.Size;
         var top = below.Y + 4;
         if (top + size.Height > parent.Bounds.Height) top = below.Y - caret.Height - size.Height - 4;
-        _panel.Margin = new Thickness(Math.Clamp(below.X, 0, Math.Max(0, parent.Bounds.Width - size.Width)),
-            Math.Max(0, top), 0, 0);
+        // 配置の終わりに呼ばれるので、配置をやり直させない方法で動かす
+        _panel.RenderTransform = new TranslateTransform(
+            Math.Clamp(below.X, 0, Math.Max(0, parent.Bounds.Width - size.Width)), Math.Max(0, top));
     }
 
     private void OnPresenterChanged(object? sender, AvaloniaPropertyChangedEventArgs e)

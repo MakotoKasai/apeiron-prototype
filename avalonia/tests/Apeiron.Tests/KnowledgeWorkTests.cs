@@ -123,7 +123,7 @@ public class KnowledgeWorkTests
         "h2" => Texts(preview).Any(t => TextOf(t) == text && t.FontSize > 15
                                         && t.Inlines!.OfType<Run>().All(r => r.FontWeight == FontWeight.Bold)),
         "li" => Texts(preview).Any(t => TextOf(t) == text && t.FindAncestorOfType<Grid>() is { } row
-                                        && Texts(row.FindAncestorOfType<Panel>()!).Any(m => m.Text == "・")),
+                                        && row.Children.OfType<Avalonia.Controls.Shapes.Ellipse>().Any()),
         "strong" => Texts(preview).Any(t => t.Inlines?.OfType<Run>()
             .Any(r => r.Text == text && r.FontWeight == FontWeight.Bold) == true),
         _ => throw new ArgumentException(element),
@@ -207,6 +207,65 @@ public class KnowledgeWorkTests
         Assert.Equal(typed, screen.Editor.Text);
         screen.Editor.Redo();
         screen.SaveAndVerify("k02-select-material");
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void K02_候補は入力位置のすぐ下に出る_変換を確定した直後も(bool composes)
+    {
+        using var screen = new Screen("k02-wiki-link.md");
+        screen.PlaceCaretAfter("参照を追加する行：");
+        screen.Type("[[");
+        if (composes)
+        {
+            screen.Presenter.PreeditText = "試験";
+            Dispatcher.UIThread.RunJobs();
+            screen.Presenter.PreeditText = null;
+            screen.Window.KeyTextInput("試験"); // Windows では、変換中の文字が消えた後に届く
+            Dispatcher.UIThread.RunJobs();
+        }
+        else screen.Type("試験");
+        var panel = screen.Find<Border>("LinkPanel");
+        var caret = screen.Presenter.TextLayout.HitTestTextPosition(screen.Editor.CaretIndex);
+        var expected = screen.Presenter.TranslatePoint(caret.BottomLeft, panel.GetVisualParent()!)!.Value;
+        Assert.True(panel.IsVisible);
+        var at = panel.TranslatePoint(default, panel.GetVisualParent()!)!.Value;
+        Assert.InRange(at.Y - expected.Y, 0, 8);
+        // 右に入りきらなければ、左へ寄せる
+        var right = ((Visual)panel.GetVisualParent()!).Bounds.Width - panel.Bounds.Width;
+        Assert.InRange(at.X, Math.Min(expected.X, right) - 2, Math.Min(expected.X, right) + 2);
+    }
+
+    [AvaloniaFact]
+    public void K01_強調は画面でも太く描かれる()
+    {
+        int Ink(string source)
+        {
+            var preview = new StackPanel { Width = 400, Background = Brushes.White };
+            var window = new MainWindow { Content = preview, Width = 420, Height = 120 };
+            NotePreview.Render(preview, source, new PreviewImages(Path.GetTempPath()), Path.GetTempPath());
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            using var frame = window.CaptureRenderedFrame()!;
+            using var pixels = frame.Lock();
+            var ink = 0;
+            for (var y = 0; y < pixels.Size.Height; y++)
+            for (var x = 0; x < pixels.Size.Width; x++)
+                ink += 255 - System.Runtime.InteropServices.Marshal.ReadByte(
+                    pixels.Address, y * pixels.RowBytes + x * 4 + 1);
+            window.AllowClose();
+            window.Close();
+            return ink;
+        }
+        var (normal, strong) = (Ink("窓側の光だけを残した。"), Ink("**窓側の光だけ**を残した。"));
+        var font = new MainWindow().FontFamily;
+        foreach (var weight in new[] { FontWeight.Normal, FontWeight.Bold })
+            TestContext.Current.TestOutputHelper?.WriteLine(
+                FontManager.Current.TryGetGlyphTypeface(new Typeface(font, FontStyle.Normal, weight), out var face)
+                    ? $"{weight}: {face.FamilyName} {face.Weight}" : $"{weight}: なし");
+        TestContext.Current.TestOutputHelper?.WriteLine($"普通 {normal}、強調 {strong}");
+        Assert.True(strong > normal * 1.1, $"普通 {normal}、強調 {strong}");
     }
 
     [AvaloniaFact]
