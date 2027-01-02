@@ -1,0 +1,9 @@
+data_origin,candidate,commit,build,os,ime,display_scale,interval_ms,start_event,end_event,manuscript,position,trial,measurement,stage,op,status,reason,response_ms
+synthetic,avalonia,0000000,release,Windows 11 25H2,Sample IME 1.0,100,500,sample_start,sample_end,long,middle,2,retest-1,composing,1,ok,none,22
+synthetic,avalonia,0000000,release,Windows 11 25H2,Sample IME 1.0,100,500,sample_start,sample_end,long,middle,2,retest-1,composing,2,ok,none,41
+synthetic,avalonia,0000000,release,Windows 11 25H2,Sample IME 1.0,100,500,sample_start,sample_end,long,middle,2,retest-1,composing,3,ok,none,27
+synthetic,avalonia,0000000,release,Windows 11 25H2,Sample IME 1.0,100,500,sample_start,sample_end,long,middle,2,retest-1,committed,4,ok,none,11
+synthetic,avalonia,0000000,release,Windows 11 25H2,Sample IME 1.0,100,500,sample_start,sample_end,long,end,3,retest-1,composing,1,ok,none,21
+synthetic,avalonia,0000000,release,Windows 11 25H2,Sample IME 1.0,100,500,sample_start,sample_end,long,end,3,retest-1,composing,2,ok,none,33
+synthetic,avalonia,0000000,release,Windows 11 25H2,Sample IME 1.0,100,500,sample_start,sample_end,long,end,3,retest-1,composing,3,ok,none,26
+synthetic,avalonia,0000000,release,Windows 11 25H2,Sample IME 1.0,100,500,sample_start,sample_end,long,end,3,retest-1,committed,4,missing,not_drawn,

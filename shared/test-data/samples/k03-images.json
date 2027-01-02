@@ -1,0 +1,8 @@
+{
+  "note": "K03 の画像参照と、横のプレビューでの扱い。範囲外かどうかは、ファイルがあるかを調べる前に判定する。どの参照も原稿に残す。",
+  "cases": [
+    {"ref": "../previews/sample.jpg", "result": "show", "expected": "前後の文章と一緒に写真を表示する"},
+    {"ref": "../previews/missing.jpg", "result": "missing", "expected": "写真が見つからないと説明する"},
+    {"ref": "../../outside.jpg", "result": "outside", "expected": "許可した範囲の外なので読み込まないと説明する。outside.jpg は実在するが開かない"}
+  ]
+}

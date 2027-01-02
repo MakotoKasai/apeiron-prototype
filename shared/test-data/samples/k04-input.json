@@ -1,0 +1,20 @@
+{
+  "note": "K04 の原稿、挿入位置、操作列。両候補で同じ順に行う。offset は改行も 1 と数えた文字数。stage と ops があるキーだけを測り、ops は計測ログの op と対応する。",
+  "reading": "ひかりがまどにおちる",
+  "expected": "光が窓に落ちる",
+  "interval_ms": 500,
+  "manuscripts": [
+    {"manuscript": "short", "file": "k04-short.md", "paragraphs": 3, "characters": 300, "sha256": "f76608e03461d4e2a385e9f024a14b23db6ea443d9cf773a8a42b8de4f0905a4", "positions": [{"position": "head", "offset": 0, "paragraph": 1, "before": "", "after": "001 人が通り"}, {"position": "middle", "offset": 152, "paragraph": 2, "before": "。光の向きが変わ", "after": "ったので立ち位置"}, {"position": "end", "offset": 304, "paragraph": 3, "before": "広く感じられた。", "after": "\n"}]},
+    {"manuscript": "long", "file": "k04-long.md", "paragraphs": 200, "characters": 20000, "sha256": "873e72366f0e984132762f990889fe9dd7b76d1a7cfbf608cbd1c50b748105b4", "positions": [{"position": "head", "offset": 0, "paragraph": 1, "before": "", "after": "001 人が通り"}, {"position": "middle", "offset": 10250, "paragraph": 101, "before": "。光の向きが変わ", "after": "ったので立ち位置"}, {"position": "end", "offset": 20398, "paragraph": 200, "before": "が静かに見える。", "after": "\n"}]}
+  ],
+  "steps": [
+    {"step": 1, "action": "type", "keys": "hikarigamadoniochiru", "stage": "composing", "ops": [1, 20], "expected": "変換中の「ひかりがまどにおちる」が出る"},
+    {"step": 2, "action": "convert", "keys": "Space", "stage": null, "expected": "「光が窓に落ちる」になるまで候補を選ぶ。回数は学習で変わるため測らない"},
+    {"step": 3, "action": "move_clause", "keys": "Right, Left", "stage": null, "expected": "注目する文節が次へ移って戻る。文字もスクロール位置も変わらない"},
+    {"step": 4, "action": "cancel", "keys": "Esc", "stage": null, "expected": "変換中の文字が消えるまで押す（最大 3 回）。原稿は入力前と同じ"},
+    {"step": 5, "action": "type", "keys": "hikarigamadoniochiru", "stage": "composing", "ops": [21, 40], "expected": "もう一度、変換中の「ひかりがまどにおちる」が出る"},
+    {"step": 6, "action": "convert", "keys": "Space", "stage": null, "expected": "「光が窓に落ちる」になるまで候補を選ぶ"},
+    {"step": 7, "action": "commit", "keys": "Enter", "stage": "committed", "ops": [41, 41], "expected": "「光が窓に落ちる」が 1 回だけ入る"},
+    {"step": 8, "action": "save", "keys": "保存の操作", "stage": null, "expected": "保存して開き直すと、k-verify の期待値とバイト単位で一致する"}
+  ]
+}

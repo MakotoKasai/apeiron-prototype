@@ -1,0 +1,15 @@
+{
+  "note": "K05 の選択範囲と、引用にした後の原稿。start と end は LF の原稿で改行も 1 と数えた文字数で、end の文字は含まない。CRLF の原稿では同じ文字を選ぶ。1 回の取り消しで元のバイト列に戻る。",
+  "text": "# 引用の練習\n\n光\n\n> 影\n窓\n\n窓の光を少し残した。\n椅子は外した。\n\n最後の段落\n",
+  "cases": [
+    {"id": "paragraphs", "focus": "複数段落、空行、既存の引用。次の行の先頭で終わる", "trailing_newline": true, "start": 9, "end": 16, "selected": "光\n\n> 影\n", "after": "# 引用の練習\n\n> 光\n>\n> > 影\n窓\n\n窓の光を少し残した。\n椅子は外した。\n\n最後の段落\n"},
+    {"id": "partial", "focus": "1 行の途中だけ", "trailing_newline": true, "start": 21, "end": 25, "selected": "光を少し", "after": "# 引用の練習\n\n光\n\n> 影\n窓\n\n> 窓の光を少し残した。\n椅子は外した。\n\n最後の段落\n"},
+    {"id": "partial-lines", "focus": "引用の途中から、別の段落の途中まで", "trailing_newline": true, "start": 14, "end": 22, "selected": "影\n窓\n\n窓の光", "after": "# 引用の練習\n\n光\n\n> > 影\n> 窓\n>\n> 窓の光を少し残した。\n椅子は外した。\n\n最後の段落\n"},
+    {"id": "next-line-head", "focus": "次の行の先頭で終わる 1 行", "trailing_newline": true, "start": 30, "end": 38, "selected": "椅子は外した。\n", "after": "# 引用の練習\n\n光\n\n> 影\n窓\n\n窓の光を少し残した。\n> 椅子は外した。\n\n最後の段落\n"},
+    {"id": "empty-line", "focus": "空行だけ", "trailing_newline": true, "start": 11, "end": 12, "selected": "\n", "after": "# 引用の練習\n\n光\n>\n> 影\n窓\n\n窓の光を少し残した。\n椅子は外した。\n\n最後の段落\n"},
+    {"id": "quoted", "focus": "既存の引用の途中だけ", "trailing_newline": true, "start": 14, "end": 15, "selected": "影", "after": "# 引用の練習\n\n光\n\n> > 影\n窓\n\n窓の光を少し残した。\n椅子は外した。\n\n最後の段落\n"},
+    {"id": "last-line", "focus": "末尾に改行がある最後の行", "trailing_newline": true, "start": 39, "end": 45, "selected": "最後の段落\n", "after": "# 引用の練習\n\n光\n\n> 影\n窓\n\n窓の光を少し残した。\n椅子は外した。\n\n> 最後の段落\n"},
+    {"id": "last-line-no-newline", "focus": "末尾に改行がない最後の行", "trailing_newline": false, "start": 39, "end": 44, "selected": "最後の段落", "after": "# 引用の練習\n\n光\n\n> 影\n窓\n\n窓の光を少し残した。\n椅子は外した。\n\n> 最後の段落"},
+    {"id": "all-no-newline", "focus": "末尾に改行がない原稿の全体", "trailing_newline": false, "start": 0, "end": 44, "selected": "# 引用の練習\n\n光\n\n> 影\n窓\n\n窓の光を少し残した。\n椅子は外した。\n\n最後の段落", "after": "> # 引用の練習\n>\n> 光\n>\n> > 影\n> 窓\n>\n> 窓の光を少し残した。\n> 椅子は外した。\n>\n> 最後の段落"}
+  ]
+}
