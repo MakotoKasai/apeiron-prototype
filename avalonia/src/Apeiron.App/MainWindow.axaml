@@ -1,5 +1,5 @@
 <Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:local="using:Apeiron.App"
+        xmlns:local="using:Apeiron.App" xmlns:edit="using:AvaloniaEdit"
         x:Class="Apeiron.App.MainWindow" Title="apeiron 試作（Avalonia 版）"
         Width="1180" Height="760" MinWidth="820" MinHeight="520"
         FontFamily="Yu Gothic UI, Meiryo, Noto Sans CJK JP, IPAGothic, $Default">
@@ -59,10 +59,18 @@
         <Grid ColumnDefinitions="*,*" Margin="12">
           <DockPanel Margin="0,0,12,0">
             <TextBlock x:Name="EditorLabel" DockPanel.Dock="Top" FontWeight="Bold" Margin="0,0,0,6" />
+            <CheckBox x:Name="InlineToggle" DockPanel.Dock="Top" IsVisible="False"
+                      Content="編集欄の中で表示する（試作）" Margin="0,0,0,6" />
             <Panel>
               <TextBox x:Name="Editor" AcceptsReturn="True" AcceptsTab="False" TextWrapping="Wrap"
                        FontSize="16" VerticalContentAlignment="Top" UndoLimit="200"
                        AutomationProperties.Name="編集欄" />
+              <Border x:Name="InlinePanel" IsVisible="False" BorderBrush="#888888" BorderThickness="1" Padding="8,5">
+                <edit:TextEditor x:Name="InlineEditor" WordWrap="True" FontSize="16"
+                                 FontFamily="{Binding $parent[Window].FontFamily}"
+                                 VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                 AutomationProperties.Name="編集欄（中で表示）" />
+              </Border>
               <!-- [[ の後に出るノートの候補。入力の対象を編集欄から移さないよう、窓を分けずに重ねる -->
               <Border x:Name="LinkPanel" IsVisible="False" Width="300" HorizontalAlignment="Left"
                       RenderTransformOrigin="0,0"

@@ -51,6 +51,7 @@ py avalonia/scripts/package.py
 | [PreviewImages.cs](src/Apeiron.Core/PreviewImages.cs)・[NotePreview.cs](src/Apeiron.App/NotePreview.cs) | 表示してよい画像の判定と、プレビュー |
 | [LinkCompletion.cs](src/Apeiron.App/LinkCompletion.cs) | `[[` の後の候補。変換中は隠し、確定の Enter では選ばない |
 | [Measurement.cs](src/Apeiron.App/Measurement.cs)・[Keyboard.cs](src/Apeiron.App/Keyboard.cs)・[measure.py](scripts/measure.py) | 性能の測定。キーを送り、描画が終わった時刻を記録する。通常の起動では動かない |
+| [InlineDisplay.cs](src/Apeiron.App/InlineDisplay.cs) | 試作：編集欄の中での見出し、強調、画像 1 枚の表示。部品は AvaloniaEdit。ノートの「編集欄の中で表示する（試作）」で切り替える |
 | [ManuscriptMeasurement.cs](src/Apeiron.App/ManuscriptMeasurement.cs) | K04 の 1 試行。`measure.py k04` が 18 回起動し、共通の道具で原稿を戻して照合する |
 | [LargeSearch.cs](src/Apeiron.Core/LargeSearch.cs) | 架空の 10 万件の検索（通常の検索は RecordIndex.cs） |
 | [ImeReconversion.cs](src/Apeiron.App/ImeReconversion.cs) | Avalonia にない、確定後の再変換への対応 |

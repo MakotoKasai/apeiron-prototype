@@ -23,6 +23,7 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _previewTimer;
     private readonly EnlargedPhotos _enlarged;
     private readonly LinkCompletion _links;
+    private readonly InlineDisplay _inline;
     private Workspace? _workspace;
     private PhotoFiles? _photoFiles;
     private IReadOnlyList<Photo> _photos = [];
@@ -93,7 +94,10 @@ public partial class MainWindow : Window
         _links = new LinkCompletion(Editor, LinkPanel, LinkChoices, () => _entries
             .Where(e => e.Record is { Kind: RecordKind.Note } && e.Record != _current?.Record)
             .Select(e => e.Record!.Name));
-        Editor.TextChanged += (_, _) => OnEdited();
+        Editor.TextChanged += (_, _) => { if (!IsInline) OnEdited(); };
+        _inline = InlineDisplay.Attach(InlineEditor, () => _workspace!.Previews);
+        InlineEditor.TextChanged += (_, _) => { if (IsInline) OnEdited(); };
+        InlineToggle.IsCheckedChanged += (_, _) => ShowInline(Session?.Text ?? "");
         Entries.SelectionChanged += (_, _) => _ = SwitchAsync();
         SaveButton.Click += (_, _) => Save();
         SearchButton.Click += (_, _) => Search(SearchBox.Text);
@@ -318,7 +322,7 @@ public partial class MainWindow : Window
                 message = $"{message} {file.RelativePath} を開けません。{error.Message}".Trim();
             }
         }
-        SetEditorText(Session?.Text ?? "");
+        ShowInline(Session?.Text ?? "");
         Editor.IsReadOnly = Session is null;
         Editor.PlaceholderText = entry.Record is null ? "この写真にはメモがありません" : null;
         EditorLabel.Text = entry.Record switch
@@ -339,8 +343,32 @@ public partial class MainWindow : Window
         ShowState(message);
     }
 
+    /// <summary>試作の編集欄（<see cref="InlineDisplay"/>）を使っているか。ノートだけで使う。</summary>
+    private bool IsInline => InlinePanel.IsVisible;
+
+    private string EditorText => IsInline ? InlineDisplay.TextOf(InlineEditor) : Editor.Text ?? "";
+
+    /// <summary>標準の編集欄と試作の編集欄を切り替える。元に戻す履歴は引き継がない。</summary>
+    private void ShowInline(string text)
+    {
+        InlineToggle.IsVisible = Session?.File.Kind == RecordKind.Note;
+        InlinePanel.IsVisible = InlineToggle.IsVisible && InlineToggle.IsChecked == true;
+        Editor.IsVisible = !IsInline;
+        _links.Close();
+        SetEditorText(text);
+        if (IsInline) _inline.Forget(); // 開き直したときは、画像も読み直す
+        else InlineEditor.Clear();
+    }
+
     private void SetEditorText(string text)
     {
+        if (IsInline)
+        {
+            if (EditorText == text) return;
+            InlineEditor.Text = text;
+            InlineEditor.Document.UndoStack.ClearAll();
+            return;
+        }
         var caret = Editor.CaretIndex;
         if (Editor.Text != text) Editor.Text = text; // 置き換えると元に戻す履歴も消える
         Editor.CaretIndex = Math.Min(caret, text.Length);
@@ -445,11 +473,11 @@ public partial class MainWindow : Window
     private void OnEdited()
     {
         // 画面の側から入れた内容の通知は後から届くので、フラグではなく中身で見分ける
-        if (Session is null || Session.Text == (Editor.Text ?? "")) return;
-        Session.Text = Editor.Text ?? "";
+        if (Session is null || Session.Text == EditorText) return;
+        Session.Text = EditorText;
         ShowState("");
         if (Session.File.Kind != RecordKind.Note) return;
-        _links.Update();
+        if (!IsInline) _links.Update();
         _previewTimer.Start(); // 動いていれば始め直さない。打ち続けている間も、プレビューが追い付く
     }
 
@@ -457,7 +485,7 @@ public partial class MainWindow : Window
     internal SaveResult? Save()
     {
         if (Session is not { } session) return null;
-        session.Text = Editor.Text ?? "";
+        session.Text = EditorText;
         var result = session.Save();
         switch (result.Status)
         {

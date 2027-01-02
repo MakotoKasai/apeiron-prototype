@@ -75,6 +75,41 @@ internal static class NotePreview
     /// <summary>読み終えた画像か、表示しない理由。</summary>
     private sealed record LoadedImage(DecodedPhoto? Photo, string? Refusal);
 
+    /// <summary>許可した画像なら画像を、そうでなければ表示しない理由を出す部品。</summary>
+    internal static Control Picture(PreviewImages images, string noteFolder, string url, string label) =>
+        Picture(Load(images, noteFolder, url), label);
+
+    private static Control Picture(LoadedImage found, string label) => found.Photo is not var (bitmap, degrees)
+        ? new SelectableTextBlock
+        {
+            Text = $"［画像を表示しません：{label}］{found.Refusal}", TextWrapping = TextWrapping.Wrap,
+            Foreground = Brushes.DimGray,
+        }
+        : new LayoutTransformControl
+        {
+            LayoutTransform = new RotateTransform(degrees), MaxHeight = 420,
+            Child = new Image
+            {
+                Source = bitmap, Stretch = Stretch.Uniform,
+                StretchDirection = StretchDirection.DownOnly,
+                [Avalonia.Automation.AutomationProperties.NameProperty] = $"画像：{label}",
+            },
+        };
+
+    private static LoadedImage Load(PreviewImages images, string noteFolder, string url)
+    {
+        var (data, refusal) = images.Load(noteFolder, url);
+        if (data is null) return new LoadedImage(null, refusal);
+        try
+        {
+            return new LoadedImage(PhotoLoader.Decode(new PhotoJpeg(data, null)), null);
+        }
+        catch (Exception error) when (PhotoLoader.IsReadFailure(error))
+        {
+            return new LoadedImage(null, "画像を読み取れません");
+        }
+    }
+
     private sealed class Renderer(PreviewImages images, string noteFolder, Dictionary<string, LoadedImage> loaded)
     {
         private const double TextSize = 15;
@@ -208,36 +243,8 @@ internal static class NotePreview
         {
             var label = string.Concat(image.Descendants<LiteralInline>().Select(l => l.Content));
             var url = image.Url ?? "";
-            if (!loaded.TryGetValue(url, out var found)) loaded[url] = found = Load(url);
-            if (found.Photo is not var (bitmap, degrees))
-            {
-                Text(target, $"［画像を表示しません：{label}］{found.Refusal}", null, Brushes.DimGray);
-                return;
-            }
-            target.Children.Add(new LayoutTransformControl
-            {
-                LayoutTransform = new RotateTransform(degrees), MaxHeight = 420,
-                Child = new Image
-                {
-                    Source = bitmap, Stretch = Stretch.Uniform,
-                    StretchDirection = StretchDirection.DownOnly,
-                    [Avalonia.Automation.AutomationProperties.NameProperty] = $"画像：{label}",
-                },
-            });
-        }
-
-        private LoadedImage Load(string url)
-        {
-            var (data, refusal) = images.Load(noteFolder, url);
-            if (data is null) return new LoadedImage(null, refusal);
-            try
-            {
-                return new LoadedImage(PhotoLoader.Decode(new PhotoJpeg(data, null)), null);
-            }
-            catch (Exception error) when (PhotoLoader.IsReadFailure(error))
-            {
-                return new LoadedImage(null, "画像を読み取れません");
-            }
+            if (!loaded.TryGetValue(url, out var found)) loaded[url] = found = Load(images, noteFolder, url);
+            target.Children.Add(Picture(found, label));
         }
 
         private static void Text(Panel target, string value, FontFamily? font, IBrush? brush = null)
