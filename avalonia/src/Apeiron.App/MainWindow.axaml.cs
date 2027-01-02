@@ -356,6 +356,9 @@ public partial class MainWindow : Window
         Editor.IsVisible = !IsInline;
         _links.Close();
         SetEditorText(text);
+        // 本文が同じだと編集欄は置き換わらず、前の原稿の履歴が残る。無効にすると、取り消しもやり直しも消える
+        Editor.IsUndoEnabled = false;
+        Editor.IsUndoEnabled = true;
         if (IsInline) _inline.Forget(); // 開き直したときは、画像も読み直す
         else InlineEditor.Clear();
     }
