@@ -208,10 +208,18 @@ public class InlineDisplayTests
             return line.TextLines[0].WidthIncludingTrailingWhitespace;
         }
         var width = End();
+        // 日本語の書体がない環境でも比べられるよう、同じ文字を原文に入れたときの幅を基準にする
+        screen.Type("ひか");
+        var typed = End();
+        for (var i = 0; i < 5 && screen.Editor.Text != original; i++) screen.Editor.Undo();
+        Screen.Settle();
+        Assert.Equal(original, screen.Editor.Text);
+        Assert.Equal(width, End());
+        Assert.True(typed > width);
         client.SetPreeditText("ひか", 2);
         Screen.Settle();
         Assert.Equal(original, screen.Editor.Text);
-        Assert.InRange(End() - width, 20, 40);
+        Assert.InRange(End(), typed - 1, typed + 1);
         client.SetPreeditText(null, null); // Esc での取り消し
         Screen.Settle();
         Assert.Equal(width, End());
