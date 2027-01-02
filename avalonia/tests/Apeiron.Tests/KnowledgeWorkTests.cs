@@ -259,11 +259,15 @@ public class KnowledgeWorkTests
             return ink;
         }
         var (normal, strong) = (Ink("窓側の光だけを残した。"), Ink("**窓側の光だけ**を残した。"));
-        var font = new MainWindow().FontFamily;
         foreach (var weight in new[] { FontWeight.Normal, FontWeight.Bold })
-            TestContext.Current.TestOutputHelper?.WriteLine(
-                FontManager.Current.TryGetGlyphTypeface(new Typeface(font, FontStyle.Normal, weight), out var face)
-                    ? $"{weight}: {face.FamilyName} {face.Weight}" : $"{weight}: なし");
+        {
+            var typeface = new Typeface(new MainWindow().FontFamily, FontStyle.Normal, weight);
+            Assert.True(FontManager.Current.TryGetGlyphTypeface(typeface, out var face));
+            TestContext.Current.TestOutputHelper?.WriteLine($"{weight}: {face.FamilyName} {face.Weight}");
+            // 日本語の書体がない環境では、どちらも同じ代わりの記号になり、比べられない
+            Assert.SkipUnless(face.CharacterToGlyphMap.ContainsGlyph('窓') || OperatingSystem.IsWindows(),
+                "日本語の書体がありません");
+        }
         TestContext.Current.TestOutputHelper?.WriteLine($"普通 {normal}、強調 {strong}");
         Assert.True(strong > normal * 1.1, $"普通 {normal}、強調 {strong}");
     }
