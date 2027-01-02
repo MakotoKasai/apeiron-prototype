@@ -21,7 +21,7 @@ REPOSITORY = Path(__file__).resolve().parents[2]
 AVALONIA = REPOSITORY / "avalonia"
 DIST = REPOSITORY / "local" / "avalonia-dist"  # local/ は Git と共通試験の対象外
 MEASURE = ("avalonia/scripts/measure.py", "benchmarks/summarize.py", "benchmarks/plan.csv",
-           "benchmarks/compare_extracts.py", "shared/test-data/samples/search-expected.json")
+           "benchmarks/compare_extracts.py", "benchmarks/k04_summarize.py", "shared/test-data/samples/search-expected.json")
 RUNTIME_PACK = "microsoft.netcore.app.runtime.win-x64"
 
 
@@ -78,9 +78,17 @@ def main() -> int:
         "--candidate", "avalonia", "--out", root / "test-area")
     run(sys.executable, REPOSITORY / "shared/test-data/testdata.py", "search-db",
         "--candidate", "avalonia", "--out", root / "test-area")
+    for area in ("work-k", "work-k04"):  # K01〜K03 を手で試す領域と、K04 の測定の領域
+        run(sys.executable, REPOSITORY / "shared/test-data/testdata.py", "k-prepare",
+            "--candidate", "avalonia", "--out", root / area)
     (root / "measure").mkdir()
     for file in MEASURE:
         shutil.copyfile(REPOSITORY / file, root / "measure" / Path(file).name)
+    (root / "measure" / "k04").mkdir()
+    shutil.copyfile(REPOSITORY / "benchmarks/k04/plan.csv", root / "measure" / "k04" / "plan.csv")
+    # K04 の原稿の初期化と照合に使う、共通の道具
+    shutil.copytree(REPOSITORY / "shared/test-data", root / "measure" / "testdata",
+                    ignore=shutil.ignore_patterns("tests", "__pycache__", "README.md"))
     shutil.copyfile(AVALONIA / "docs" / "author-check.md", root / "README.txt")
     shutil.copyfile(REPOSITORY / "docs" / "ime-check.md", root / "ime-check.txt")
     sdk = run("dotnet", "--version").strip()

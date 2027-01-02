@@ -28,6 +28,22 @@ if ($others.Count -ne 45 -or ($others | Where-Object status -ne "ok")) { throw "
 $text = (Get-ChildItem $results -File | Get-Content -Raw) -join "`n"
 if ($text -match "FAKE0|apeiron-fake-raw") { throw "写真の名前か場所が記録に入っています" }
 
+# K04。日本語入力のない環境なので、測る前に止まり、記録も原稿の変更も残さないことを確かめる
+$testdata = Join-Path $Package "measure/testdata/testdata.py"
+$PSNativeCommandUseErrorActionPreference = $false
+python $measure k04 --ime "No IME 0" --data-origin synthetic
+if ($LASTEXITCODE -ne 1) { throw "日本語入力がないのに K04 を測れてしまいます" }
+$PSNativeCommandUseErrorActionPreference = $true
+if (Get-ChildItem (Join-Path $results "k04") -Filter *.csv) { throw "測っていない K04 の記録があります" }
+foreach ($area in "work-k", "work-k04") {
+    python $testdata k-verify --candidate avalonia --out (Join-Path $Package $area)
+}
+python $measure k-open
+Start-Sleep -Seconds 5
+$app = Get-Process Apeiron.Prototype
+$app | Stop-Process
+"K の原稿を開くコマンドで、アプリが起動しました"
+
 # 初回の準備。再起動していなければ、初回として測らせない
 python $measure reset
 $PSNativeCommandUseErrorActionPreference = $false

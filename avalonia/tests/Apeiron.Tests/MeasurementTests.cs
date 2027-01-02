@@ -20,7 +20,7 @@ namespace Apeiron.Tests;
 public class MeasurementTests
 {
     /// <summary>窓へ直接キーを届ける。編集欄では、ローマ字入力の IME の代わりに変換中の文字を出す。</summary>
-    private sealed class FakeKeyboard(MainWindow window) : IKeyboard
+    internal sealed class FakeKeyboard(MainWindow window) : IKeyboard
     {
         private string _typed = "";
         public bool IsReady { get; set; } = true;
@@ -31,6 +31,7 @@ public class MeasurementTests
         public int ConvertDelayMs { get; init; }
         private int _next;
         public List<Key> Sent { get; } = [];
+        public Action? Sending { get; set; }
 
         /// <summary>今の日本語入力の設定。null なら読み取れない。</summary>
         public ImeStatus? Ime { get; set; } = new(false, 0, 0);
@@ -44,6 +45,7 @@ public class MeasurementTests
         {
             if (!down) return;
             Sent.Add(key);
+            Sending?.Invoke();
             Dispatcher.UIThread.Post(() => Receive(key));
         }
 
@@ -67,6 +69,7 @@ public class MeasurementTests
                     DispatcherTimer.RunOnce(() => presenter.PreeditText = candidate,
                         TimeSpan.FromMilliseconds(ConvertDelayMs));
                     break;
+                case Key.Left or Key.Right: break; // 文節の移動。文字は変わらない
                 case Key.Escape: (_typed, presenter.PreeditText) = ("", null); break;
                 case Key.Enter:
                     _next = 0;

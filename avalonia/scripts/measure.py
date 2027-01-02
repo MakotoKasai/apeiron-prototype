@@ -29,6 +29,10 @@ class MeasureError(Exception):
     """測定を続けられない。"""
 
 
+class AppLost(MeasureError):
+    """アプリが結果を残さずに終わった。"""
+
+
 class Package:
     def __init__(self, root: Path) -> None:
         self.app = root / "app" / "Apeiron.Prototype.exe"
@@ -37,6 +41,10 @@ class Package:
         self.results = root / "results"
         self.extra = self.results / "extra"  # 再起動後の追加測定。標準の記録と集計には混ぜない
         self.marker = self.results / "cache-cleared.txt"
+        self.k_area = root / "work-k"  # K01〜K03 を手で試す試験領域
+        # K04 の照合は領域の全ファイルを見るので、手で書き換えた原稿が混ざらないよう分ける
+        self.k04_area = root / "work-k04"
+        self.k04 = self.results / "k04"
         info = (root / "build-info.txt").read_text(encoding="utf-8")
         self.commit = re.search(r"コミット ([0-9a-f]{40})", info)[1]
 
@@ -68,13 +76,13 @@ def started_at() -> float:
 # ---- 1 回の起動 ----
 
 def launch(package: Package, args: argparse.Namespace, out: Path, conditions: dict[str, str],
-           steps: list[dict], prefetch: int = 2) -> dict:
+           steps: list[dict], prefetch: int = 2, workspace: Path | None = None) -> dict:
     """アプリを 1 回起動し、終わるまで待つ。計測ログを out に書かせ、結果の概要を返す。"""
     expected = json.loads((HERE / "search-expected.json").read_text(encoding="utf-8"))["terms"]
     width, height = args.view.split("x")
     job = out.with_suffix(".job")
     content = {
-        "Log": str(out), "Photos": str(args.photos), "Database": str(package.database),
+        "Log": str(out), "Photos": args.photos and str(args.photos), "Database": str(package.database),
         "Prefetch": prefetch, "ViewWidth": int(width), "ViewHeight": int(height),
         "Conditions": conditions, "Steps": steps,
         "Expected": [{"Term": t["term"], "Count": t["count"], "IdsSha256": t["ids_sha256"]}
@@ -83,15 +91,16 @@ def launch(package: Package, args: argparse.Namespace, out: Path, conditions: di
     }
     job.write_text(json.dumps(content, ensure_ascii=False), encoding="utf-8")
     try:
-        code = subprocess.run([package.app, "--workspace", package.workspace, "--measure", job],
+        code = subprocess.run([package.app, "--workspace", workspace or package.workspace,
+                               "--measure", job],
                               timeout=3600).returncode
     except subprocess.TimeoutExpired:
-        raise MeasureError("アプリが 1 時間たっても終わりません") from None
+        raise AppLost("アプリが 1 時間たっても終わりません") from None
     finally:
         job.unlink()  # 写真の場所が入っているので残さない
     summary = out.with_suffix(".json")
     if not summary.is_file():
-        raise MeasureError(f"アプリが結果を書かずに終わりました（コード {code}）")
+        raise AppLost(f"アプリが結果を書かずに終わりました（コード {code}）")
     result = json.loads(summary.read_text(encoding="utf-8"))
     summary.unlink()
     if notice := result.pop("ime_notice", ""):
@@ -347,6 +356,171 @@ def cmd_summary(package: Package, args: argparse.Namespace) -> None:
         print(f"→ {out.name}", flush=True)
 
 
+# ---- K01〜K04 ----
+
+def testdata(package: Package, *command: str) -> subprocess.CompletedProcess:
+    """共通の testdata.py を、この配布物の K04 の試験領域に対して動かす。"""
+    return subprocess.run([sys.executable, HERE / "testdata" / "testdata.py", *command,
+                           "--candidate", "avalonia", "--out", package.k04_area],
+                          capture_output=True, text=True, encoding="utf-8")
+
+
+def cmd_k_open(package: Package, _: argparse.Namespace) -> None:
+    """K01〜K03 の原稿を、アプリで開く。"""
+    subprocess.Popen([package.app, "--workspace", package.k_area / "avalonia" / "workspace"])
+    print("アプリで K の原稿を開きました")
+
+
+def k04_plan() -> list[dict]:
+    """18 試行。原稿と位置は、共通の k04-input.json のとおり。"""
+    content = json.loads((HERE / "testdata" / "samples" / "k04-input.json").read_text(encoding="utf-8"))
+    return [{"File": m["file"], "Kind": m["manuscript"], "Position": p["position"], "Offset": p["offset"],
+             "Before": p["before"], "After": p["after"], "Trial": trial}
+            for m in content["manuscripts"] for p in m["positions"] for trial in range(1, RUNS + 1)]
+
+
+def k04_log(package: Package, item: dict, measurement: str) -> Path:
+    return package.k04 / f"{measurement}-{item['Kind']}-{item['Position']}-{item['Trial']}.csv"
+
+
+def k04_reset(package: Package, kind: str) -> None:
+    """原稿を最初の内容に戻す。期待値と違う内容は、消さずに残してから戻す。"""
+    if testdata(package, "k-reset", "--manuscript", kind).returncode == 0:
+        return
+    keep = package.k04 / f"kept-{kind}-{time.strftime('%Y%m%d-%H%M%S')}.md"
+    done = testdata(package, "k-reset", "--manuscript", kind, "--keep", str(keep))
+    if done.returncode:
+        raise MeasureError(f"K04 の原稿を最初の内容に戻せません。{done.stderr.strip()}")
+    print(f"  期待値と違った原稿を {keep.name} に残しました")
+
+
+def k04_trial(package: Package, args: argparse.Namespace, item: dict, measurement: str, out: Path) -> dict:
+    """1 試行。アプリを起動し、保存した原稿を共通の k-verify で照合する。"""
+    for kind in ("short", "long"):  # 前の試行の原稿も戻す。残ると照合が不一致になる
+        k04_reset(package, kind)
+    conditions = {"data_origin": args.data_origin, "commit": package.commit, "build": "release",
+                  "os": os_name(), "ime": args.ime}
+    part = out.with_name(out.stem + "-working.csv")
+    result = launch(package, args, part, conditions,
+                    [step("K04", Manuscript=item | {"Measurement": measurement})],
+                    workspace=package.k04_area / "avalonia" / "workspace")
+    result["verified"] = bool(result.get("saved")) and testdata(
+        package, "k-verify", "--state", f"k04-{item['Kind']}-{item['Position']}").returncode == 0
+    out.with_suffix(".json").write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
+    part.rename(out)
+    if result.get("saved") and not result["verified"]:
+        print("  注意: 保存した原稿が期待値と違います")
+    return result
+
+
+def k04_gaps(log: Path) -> dict[str, int]:
+    """欠測の理由と件数。欠測がなければ空。"""
+    gaps: dict[str, int] = {}
+    with log.open(encoding="utf-8-sig", newline="") as file:
+        for row in csv.DictReader(file):
+            if row["status"] != "ok":
+                gaps[row["reason"]] = gaps.get(row["reason"], 0) + 1
+    return gaps
+
+
+def cmd_k04_check(package: Package, args: argparse.Namespace) -> None:
+    """測る前の試し。短文の中央で 1 試行だけ動かす。記録は残さない。"""
+    package.k04.mkdir(parents=True, exist_ok=True)
+    item = next(i for i in k04_plan() if (i["Kind"], i["Position"]) == ("short", "middle"))
+    out = package.k04 / "check.csv"
+    try:
+        result = k04_trial(package, args, item, "initial", out)
+        gaps = k04_gaps(out)
+    finally:
+        for file in package.k04.glob("check*"):
+            file.unlink()
+    k04_reset(package, item["Kind"])
+    print(f"左右キー: {result.get('clause', '未確認')}、Esc: {result.get('escape_presses', '未確認')} 回、"
+          f"手での変換: {'あり' if result.get('converted_by_hand') else 'なし'}")
+    if result.get("stopped") or gaps or not result["verified"]:
+        raise MeasureError(result.get("stopped") or f"欠測 {gaps}、照合 {'一致' if result['verified'] else '不一致'}")
+    print("準備はできています")
+
+
+def cmd_k04(package: Package, args: argparse.Namespace) -> None:
+    """18 試行を測り、欠測した試行だけを 1 回測り直す。"""
+    package.k04.mkdir(parents=True, exist_ok=True)
+    plan = k04_plan()
+
+    def run(item: dict, measurement: str, label: str) -> None:
+        out = k04_log(package, item, measurement)
+        name = f"{item['Kind']} {item['Position']} {item['Trial']} 回目"
+        print(f"{label}　{name}", flush=True)
+        try:
+            result = k04_trial(package, args, item, measurement, out)
+        except AppLost:
+            # 始めた試行なので、記録が残らなかったことを残す。集計では欠測になる
+            out.with_suffix(".lost").touch()
+            raise
+        if result.get("stopped"):
+            # 同じ理由で残りの試行まで欠測にしないよう、ここで止めて知らせてもらう
+            raise MeasureError(f"{name}: {result['stopped']}。この試行は欠測として残しました")
+        time.sleep(1)
+
+    def started(item: dict, measurement: str) -> bool:
+        log = k04_log(package, item, measurement)
+        return log.exists() or log.with_suffix(".lost").exists()
+
+    for number, item in enumerate(plan, 1):
+        if not started(item, "initial"):
+            run(item, "initial", f"{number}/{len(plan)}")
+    for item in plan:
+        first = k04_log(package, item, "initial")
+        if (not first.exists() or k04_gaps(first)) and not started(item, "retest-1"):
+            run(item, "retest-1", "測り直し")
+    print("終わりました。PC を使って構いません")
+
+
+def cmd_k04_summary(package: Package, _: argparse.Namespace) -> None:
+    plan = k04_plan()
+    items = [(item, m) for item in plan for m in ("initial", "retest-1")]
+    logs = [log for item, m in items if (log := k04_log(package, item, m)).exists()]
+    if not logs:
+        raise MeasureError("K04 の記録がありません")
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    with logs[0].open(encoding="utf-8-sig", newline="") as file:
+        sample = next(csv.DictReader(file))
+    lost = [sample | {"manuscript": item["Kind"], "position": item["Position"], "trial": str(item["Trial"]),
+                      "measurement": m, "stage": "composing", "op": "1", "status": "missing",
+                      "reason": "not_recorded", "response_ms": ""}
+            for item, m in items if k04_log(package, item, m).with_suffix(".lost").exists()]
+    if lost:
+        extra = package.k04 / f"lost-{stamp}.csv"
+        with extra.open("x", encoding="utf-8", newline="") as file:
+            writer = csv.DictWriter(file, list(sample), lineterminator="\n")
+            writer.writeheader()
+            writer.writerows(lost)
+        logs.append(extra)
+    for name, option in (("k04-summary", []), ("k04-values", ["--values"])):
+        out = package.results / f"{name}-{stamp}.csv"
+        if subprocess.run([sys.executable, HERE / "k04_summarize.py", *logs, "--out", out, *option]).returncode:
+            raise MeasureError("集計できませんでした")
+        print(f"→ {out.name}", flush=True)
+    out = package.results / f"k04-checks-{stamp}.csv"
+    columns = ["verified", "scrolled_px", "clause", "escape_presses", "converted_by_hand"]
+    with out.open("x", encoding="utf-8", newline="") as file:
+        writer = csv.writer(file, lineterminator="\n")
+        writer.writerow(["manuscript", "position", "trial", "measurement", *columns, "stopped"])
+        for item, m in items:
+            info = k04_log(package, item, m).with_suffix(".json")
+            if info.exists():
+                result = json.loads(info.read_text(encoding="utf-8"))
+                writer.writerow([item["Kind"], item["Position"], item["Trial"], m,
+                                 *(result.get(c, "") for c in columns), bool(result.get("stopped"))])
+    print(f"→ {out.name}")
+
+
+def ime_name(text: str) -> str:
+    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9 .]{0,40}", text):
+        raise argparse.ArgumentTypeError('"ATOK 36.0.5" のように、英数字で書いてください')
+    return text
+
+
 def view_size(text: str) -> str:
     if not re.fullmatch(r"[1-9][0-9]{2,4}x[1-9][0-9]{2,4}", text):
         raise argparse.ArgumentTypeError("1280x856 のように書いてください")
@@ -363,7 +537,11 @@ def main(argv: list[str] | None = None) -> int:
             ("initial", cmd_initial, "再起動した後に、初回を 1 回測る"),
             ("extra", cmd_extra, "再起動した後に、起動（HDD は一覧も）を追加で 1 回測る"),
             ("extra-summary", cmd_extra_summary, "追加測定の時間を表にする"),
-            ("summary", cmd_summary, "これまでの記録を集計する")):
+            ("summary", cmd_summary, "これまでの記録を集計する"),
+            ("k-open", cmd_k_open, "K01〜K03 の原稿をアプリで開く"),
+            ("k04-check", cmd_k04_check, "K04 を 1 試行だけ試す。記録は残さない"),
+            ("k04", cmd_k04, "K04 の 18 試行を測る"),
+            ("k04-summary", cmd_k04_summary, "K04 の記録を集計する")):
         command = commands.add_parser(name, help=text, description=text)
         command.set_defaults(function=function)
         if name in ("check", "redisplay", "initial", "extra"):
@@ -376,16 +554,21 @@ def main(argv: list[str] | None = None) -> int:
             command.add_argument("--data-origin", default="measured", help=argparse.SUPPRESS)
             command.add_argument("--runs", type=int, default=RUNS, help=argparse.SUPPRESS)
             command.add_argument("--skip-typing", action="store_true", help=argparse.SUPPRESS)
+        if name in ("k04-check", "k04"):
+            command.set_defaults(photos=None, view="1280x806")  # 写真は開かない
+            command.add_argument("--ime", type=ime_name, required=True, help='日本語入力の名前と版。例 "ATOK 36.0.5"')
+            command.add_argument("--data-origin", default="measured", help=argparse.SUPPRESS)
         if name in ("redisplay", "initial", "extra"):
             command.add_argument("--drive", choices=("ssd", "hdd"), required=True)
     args = parser.parse_args(argv)
     try:
         package = Package(ROOT)
         if "photos" in args:
-            if not args.photos.is_dir():
-                raise MeasureError("写真のフォルダが見つかりません")
-            args.photos = args.photos.resolve()
-            args.hold = tuple(args.hold or key_repeat())
+            if args.photos is not None:
+                if not args.photos.is_dir():
+                    raise MeasureError("写真のフォルダが見つかりません")
+                args.photos = args.photos.resolve()
+                args.hold = tuple(args.hold or key_repeat())
             print("5 秒後に始めます。終わるまで、キーボードとマウスに触らないでください", flush=True)
             time.sleep(5)
         args.function(package, args)

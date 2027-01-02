@@ -22,6 +22,10 @@ public sealed class PreviewImages(string workspaceRoot, Func<string, byte[]>? re
                 ? (null, "リンク先が previews/ の外のため、読み込みません")
                 : (_read(path), null);
         }
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return (null, "写真が見つかりません。previews/ にこの名前のファイルがありません");
+        }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException
                                           or ArgumentException or NotSupportedException)
         {

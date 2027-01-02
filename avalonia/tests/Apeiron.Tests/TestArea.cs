@@ -37,6 +37,11 @@ public sealed class TestArea : IDisposable
         }
     }
 
+    /// <summary>K01〜K05 専用の試験領域。</summary>
+    public static TestArea ForK() => new(k: true);
+
+    private TestArea(bool k) => Tool(Root, "k-prepare", "--candidate", "avalonia");
+
     public Workspace Open() => Workspace.Open(WorkspaceFolder);
 
     public string PathOf(string relative) => Path.Combine(WorkspaceFolder, relative);

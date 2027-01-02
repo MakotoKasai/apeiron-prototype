@@ -18,13 +18,39 @@ namespace Apeiron.App;
 /// </summary>
 internal static class NotePreview
 {
+    /// <summary>
+    /// target の中身を source に合わせる。前に表示したときと原文が同じ段落は、部品も画像もそのまま残し、
+    /// 変わった段落だけを作り直す。入力のたびに画像がちらついたり、読む位置が動いたりしない。
+    /// </summary>
     public static void Render(Panel target, string source, PreviewImages images, string noteFolder)
     {
-        target.Children.Clear();
-        var renderer = new Renderer(images, noteFolder);
+        // 変わった段落の中の画像も、読み直さずに使い回す。target を空にすると忘れる
+        if (target.Children.Count == 0 || target.Tag is not Dictionary<string, LoadedImage>)
+            target.Tag = new Dictionary<string, LoadedImage>();
+        var renderer = new Renderer(images, noteFolder, (Dictionary<string, LoadedImage>)target.Tag);
         try
         {
-            renderer.Blocks(Markdown.Parse(WithoutFrontMatter(source)), target);
+            source = source[FrontMatterLength(source)..];
+            var document = Markdown.Parse(source);
+            // 参照の定義（[名前]: 場所）が変わると、ほかの段落の表示も変わる
+            var definitions = string.Join("\n", document.Descendants<LinkReferenceDefinition>()
+                .Select(d => $"{d.Label} {d.Url}"));
+            var blocks = document.Where(b => b is not (LinkReferenceDefinition or LinkReferenceDefinitionGroup))
+                .Select(b => (Block: b, Key: $"{b.GetType().Name}\n{Slice(source, b)}\n{definitions}")).ToList();
+            var shown = target.Children;
+            var (head, tail) = (0, 0);
+            while (head < shown.Count && head < blocks.Count && Equals(shown[head].Tag, blocks[head].Key)) head++;
+            while (tail < shown.Count - head && tail < blocks.Count - head
+                   && Equals(shown[^(tail + 1)].Tag, blocks[^(tail + 1)].Key)) tail++;
+            var changed = new List<Control>();
+            foreach (var (block, key) in blocks[head..^tail])
+            {
+                var panel = new StackPanel { Spacing = 8, Tag = key };
+                renderer.Blocks([block], panel);
+                changed.Add(panel);
+            }
+            shown.RemoveRange(head, shown.Count - head - tail);
+            shown.InsertRange(head, changed);
         }
         catch (ArgumentException)
         {
@@ -34,13 +60,21 @@ internal static class NotePreview
         }
     }
 
-    private static string WithoutFrontMatter(string source)
+    private static string Slice(string source, Block block) => block.Span.IsEmpty ? ""
+        : source[block.Span.Start..Math.Min(source.Length, block.Span.End + 1)];
+
+    /// <summary>先頭の付加情報の文字数。なければ 0。</summary>
+    internal static int FrontMatterLength(string source)
     {
+        if (!source.StartsWith("---", StringComparison.Ordinal)) return 0;
         var bytes = Encoding.UTF8.GetBytes(source);
-        return Encoding.UTF8.GetString(bytes.AsSpan(RecordDocument.FrontMatterLength(bytes)));
+        return Encoding.UTF8.GetCharCount(bytes.AsSpan(0, RecordDocument.FrontMatterLength(bytes)));
     }
 
-    private sealed class Renderer(PreviewImages images, string noteFolder)
+    /// <summary>読み終えた画像か、表示しない理由。</summary>
+    private sealed record LoadedImage(DecodedPhoto? Photo, string? Refusal);
+
+    private sealed class Renderer(PreviewImages images, string noteFolder, Dictionary<string, LoadedImage> loaded)
     {
         public void Blocks(IEnumerable<Block> blocks, Panel target)
         {
@@ -73,7 +107,7 @@ internal static class NotePreview
                 case LeafBlock { Inline: not null } paragraph:
                     Paragraph(paragraph.Inline, target);
                     break;
-                case LinkReferenceDefinitionGroup:
+                case LinkReferenceDefinition or LinkReferenceDefinitionGroup:
                     break;
                 case LeafBlock raw: // コードと HTML は書かれたとおりの文字で見せる
                     Text(target, raw.Lines.ToString(), new FontFamily("Consolas, BIZ UDGothic, monospace"));
@@ -163,30 +197,37 @@ internal static class NotePreview
         private void Image(LinkInline image, Panel target)
         {
             var label = string.Concat(image.Descendants<LiteralInline>().Select(l => l.Content));
-            var (data, refusal) = images.Load(noteFolder, image.Url ?? "");
-            if (data is not null)
+            var url = image.Url ?? "";
+            if (!loaded.TryGetValue(url, out var found)) loaded[url] = found = Load(url);
+            if (found.Photo is not var (bitmap, degrees))
             {
-                try
-                {
-                    var (bitmap, degrees) = PhotoLoader.Decode(new PhotoJpeg(data, null));
-                    target.Children.Add(new LayoutTransformControl
-                    {
-                        LayoutTransform = new RotateTransform(degrees), MaxHeight = 420,
-                        Child = new Image
-                        {
-                            Source = bitmap, Stretch = Stretch.Uniform,
-                            StretchDirection = StretchDirection.DownOnly,
-                            [Avalonia.Automation.AutomationProperties.NameProperty] = $"画像：{label}",
-                        },
-                    });
-                    return;
-                }
-                catch (Exception error) when (PhotoLoader.IsReadFailure(error))
-                {
-                    refusal = "画像を読み取れません";
-                }
+                Text(target, $"［画像を表示しません：{label}］{found.Refusal}", null, Brushes.DimGray);
+                return;
             }
-            Text(target, $"［画像を表示しません：{label}］{refusal}", null, Brushes.DimGray);
+            target.Children.Add(new LayoutTransformControl
+            {
+                LayoutTransform = new RotateTransform(degrees), MaxHeight = 420,
+                Child = new Image
+                {
+                    Source = bitmap, Stretch = Stretch.Uniform,
+                    StretchDirection = StretchDirection.DownOnly,
+                    [Avalonia.Automation.AutomationProperties.NameProperty] = $"画像：{label}",
+                },
+            });
+        }
+
+        private LoadedImage Load(string url)
+        {
+            var (data, refusal) = images.Load(noteFolder, url);
+            if (data is null) return new LoadedImage(null, refusal);
+            try
+            {
+                return new LoadedImage(PhotoLoader.Decode(new PhotoJpeg(data, null)), null);
+            }
+            catch (Exception error) when (PhotoLoader.IsReadFailure(error))
+            {
+                return new LoadedImage(null, "画像を読み取れません");
+            }
         }
 
         private static void Text(Panel target, string value, FontFamily? font, IBrush? brush = null)

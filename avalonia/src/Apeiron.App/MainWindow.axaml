@@ -59,9 +59,28 @@
         <Grid ColumnDefinitions="*,*" Margin="12">
           <DockPanel Margin="0,0,12,0">
             <TextBlock x:Name="EditorLabel" DockPanel.Dock="Top" FontWeight="Bold" Margin="0,0,0,6" />
-            <TextBox x:Name="Editor" AcceptsReturn="True" AcceptsTab="False" TextWrapping="Wrap"
-                     FontSize="16" VerticalContentAlignment="Top"
-                     AutomationProperties.Name="編集欄" />
+            <Panel>
+              <TextBox x:Name="Editor" AcceptsReturn="True" AcceptsTab="False" TextWrapping="Wrap"
+                       FontSize="16" VerticalContentAlignment="Top" UndoLimit="200"
+                       AutomationProperties.Name="編集欄" />
+              <!-- [[ の後に出るノートの候補。入力の対象を編集欄から移さないよう、窓を分けずに重ねる -->
+              <Border x:Name="LinkPanel" IsVisible="False" Width="300" HorizontalAlignment="Left"
+                      VerticalAlignment="Top" Background="White" BorderBrush="#888888" BorderThickness="1">
+                <StackPanel>
+                  <ListBox x:Name="LinkChoices" MaxHeight="160" Focusable="False"
+                           AutomationProperties.Name="リンクするノートの候補">
+                    <ListBox.Styles>
+                      <Style Selector="ListBoxItem">
+                        <Setter Property="Focusable" Value="False" />
+                        <Setter Property="Padding" Value="8,4" />
+                      </Style>
+                    </ListBox.Styles>
+                  </ListBox>
+                  <TextBlock Text="↑↓ で選び Enter で入力。Esc で閉じる" FontSize="12" Foreground="#555555"
+                             Margin="8,4" />
+                </StackPanel>
+              </Border>
+            </Panel>
           </DockPanel>
           <!-- 写真を選んだとき -->
           <DockPanel x:Name="PhotoPanel" Grid.Column="1" IsVisible="False">

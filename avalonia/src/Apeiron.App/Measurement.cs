@@ -37,7 +37,7 @@ internal sealed record MeasureJob
 
 /// <param name="Do">B01〜B05、または準備の open（フォルダを開く）・pass（一巡）・search（4 語の検索）・extract。</param>
 internal sealed record MeasureStep(string Do, string InputMode = "auto", int RepeatMs = 500,
-    int InitialDelayMs = 0, string InputKind = "none", bool Loading = false);
+    int InitialDelayMs = 0, string InputKind = "none", bool Loading = false, ManuscriptStep? Manuscript = null);
 
 internal sealed record ExpectedHits(string Term, int Count, string IdsSha256);
 
@@ -48,7 +48,7 @@ internal sealed class MeasureException(string message) : Exception(message);
 /// 性能の測定（B01〜B05）。実際の画面に、決めた間隔でキーを送り、描画が終わった時刻を記録する。
 /// 写真の名前、場所、入力した文は記録しない。画面のスレッドで動き、キーだけを別のスレッドから送る。
 /// </summary>
-internal sealed class Measurement
+internal sealed partial class Measurement
 {
     private const string Drawn = "compositor_batch_rendered";
     private static readonly string[] Columns =
@@ -83,6 +83,7 @@ internal sealed class Measurement
     private readonly IKeyboard _keyboard;
     private readonly double _origin;
     private readonly List<string> _rows = [];
+    private string[] _columns = Columns;
     private readonly Dictionary<string, object?> _result = [];
 
     public Measurement(MainWindow window, MeasureJob job, IKeyboard keyboard)
@@ -106,7 +107,7 @@ internal sealed class Measurement
         {
             await WaitAsync(() => _keyboard.IsReady, 10, "アプリの窓が手前に出ません。窓を押してから、やり直してください");
             foreach (var step in _job.Steps) await RunAsync(step);
-            File.WriteAllLines(_job.Log, [string.Join(",", Columns), .. _rows]);
+            File.WriteAllLines(_job.Log, [string.Join(",", _columns), .. _rows]);
         }
         catch (Exception failure)
         {
@@ -127,6 +128,7 @@ internal sealed class Measurement
         "pass" => PassAsync(),
         "B04" => TypeAsync(step),
         "B05" => SearchAsync(step, 5),
+        "K04" => ManuscriptAsync(step),
         "search" => SearchAsync(null, 1),
         "extract" => ExtractAsync(),
         _ => throw new MeasureException("知らない測定です"),
@@ -417,6 +419,16 @@ internal sealed class Measurement
 
     private async Task<Trial[]> ComposeAsync(MeasureStep step, TextPresenter presenter, Func<string> preedit)
     {
+        var trials = await TypeReadingAsync(step, presenter, preedit);
+        await PressAsync(Key.Enter);
+        // 変換中の表示が消えてから、確定した文字が入ることがある。両方を待ってから捨てる
+        await WaitAsync(() => preedit() == "" && _window.Editor.Text != "", 5, "変換を終えられません");
+        return trials;
+    }
+
+    /// <summary>「ひかりがまどにおちる」を 20 打で打ち、1 打ごとの描画を待つ。変換中のまま返る。</summary>
+    private async Task<Trial[]> TypeReadingAsync(MeasureStep step, TextPresenter presenter, Func<string> preedit)
+    {
         var trials = Trials(Typed.Length);
         var sent = -1;
         void Changed(object? sender, AvaloniaPropertyChangedEventArgs e)
@@ -429,21 +441,24 @@ internal sealed class Measurement
             else End(trials[at], () => preedit() == text);
         }
         presenter.PropertyChanged += Changed;
-        // IME はアプリより先にキーを受け取るので、送る直前の時刻を始まりとする
-        await SendAsync(Typed.Select(c => Key.A + (c - 'a')).ToArray(), step.RepeatMs, step.RepeatMs, hold: false, i =>
+        try
         {
-            trials[i].Started = Now;
-            Volatile.Write(ref sent, i);
-        });
-        await WaitAsync(() => trials[^1].Status != "undrawn", 5, null);
-        presenter.PropertyChanged -= Changed;
+            // IME はアプリより先にキーを受け取るので、送る直前の時刻を始まりとする
+            await SendAsync(Typed.Select(c => Key.A + (c - 'a')).ToArray(), step.RepeatMs, step.RepeatMs, hold: false, i =>
+            {
+                trials[i].Started = Now;
+                Volatile.Write(ref sent, i);
+            });
+            await WaitAsync(() => trials[^1].Status != "undrawn", 5, null);
+        }
+        finally
+        {
+            presenter.PropertyChanged -= Changed;
+        }
         // 試し（measure.py の check）で、どこが違ったかを画面に出すためのもの。計測ログには入れない
         if (trials.Any(t => t.Status != "ok"))
             _result["typing_problem"] = string.Concat(trials.Index().Where(t => t.Item.Status != "ok").Select(
                 t => $"{t.Index + 1} 打目 {t.Item.Status}「{t.Item.Seen}」"));
-        await PressAsync(Key.Enter);
-        // 変換中の表示が消えてから、確定した文字が入ることがある。両方を待ってから捨てる
-        await WaitAsync(() => preedit() == "" && _window.Editor.Text != "", 5, "変換を終えられません");
         return trials;
     }
 

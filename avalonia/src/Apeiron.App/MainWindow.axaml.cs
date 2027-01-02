@@ -22,6 +22,7 @@ public partial class MainWindow : Window
 {
     private readonly DispatcherTimer _previewTimer;
     private readonly EnlargedPhotos _enlarged;
+    private readonly LinkCompletion _links;
     private Workspace? _workspace;
     private PhotoFiles? _photoFiles;
     private IReadOnlyList<Photo> _photos = [];
@@ -89,6 +90,9 @@ public partial class MainWindow : Window
 
         // 改行は LF で持ち、保存するときに元のファイルの改行へ戻す
         Editor.NewLine = "\n";
+        _links = new LinkCompletion(Editor, LinkPanel, LinkChoices, () => _entries
+            .Where(e => e.Record is { Kind: RecordKind.Note } && e.Record != _current?.Record)
+            .Select(e => e.Record!.Name));
         Editor.TextChanged += (_, _) => OnEdited();
         Entries.SelectionChanged += (_, _) => _ = SwitchAsync();
         SaveButton.Click += (_, _) => Save();
@@ -104,7 +108,7 @@ public partial class MainWindow : Window
         {
             Gesture = new KeyGesture(Key.S, KeyModifiers.Control), Command = new SaveCommand(this),
         });
-        _previewTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
+        _previewTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
         _previewTimer.Tick += (_, _) => ShowPreview();
         // Avalonia は最後に加えた処理の戻り値だけを使うので、IME に答えを返す再変換を最後にする
         ImeClause.Attach(this, Editor, ShowComposition);
@@ -328,6 +332,9 @@ public partial class MainWindow : Window
         OriginalPanel.IsVisible = Session?.Document.Memo is not null;
         Original.Text = Session?.Document.Memo?.Original.TrimEnd('\n');
         SelectEnlarged();
+        _links.Close();
+        _links.IsEnabled = Session?.File.Kind == RecordKind.Note;
+        Preview.Children.Clear(); // 開き直したときは、画像も読み直す
         if (entry.Photo is null) ShowPreview();
         ShowState(message);
     }
@@ -367,7 +374,7 @@ public partial class MainWindow : Window
     }
 
     /// <summary>技術検証用。IME から受け取った内容を下に出し、実機で何が届いたかを確かめられるようにする。</summary>
-    private void ShowComposition(Composition? composition) => ImeState.Text = composition switch
+    private void ShowComposition(Composition? composition) => ImeState.Text = (Composition = composition) switch
     {
         null => "",
         { Length: > 0 } c => $"変換中 {c.Text.Length} 文字　操作中の文節：{c.Start + 1}〜{c.Start + c.Length} 文字目",
@@ -378,6 +385,19 @@ public partial class MainWindow : Window
     // ---- 測定（Measurement）だけが使う操作 ----
 
     internal int PhotoCount => _photos.Count;
+
+    /// <summary>IME から受け取った、変換中の文字と操作中の文節。</summary>
+    internal Composition? Composition { get; private set; }
+
+    /// <summary>ノートを、保存済みの内容で開き直す。編集中の内容は捨てる。なければ false。</summary>
+    internal bool OpenNote(string name)
+    {
+        if (_entries.FirstOrDefault(e => e.Record is { Kind: RecordKind.Note } r && r.Name == name) is not { } entry)
+            return false;
+        Select(entry);
+        Load(entry);
+        return Session is not null;
+    }
 
     /// <summary>出ている写真がすべて、指定したフォルダの直下にある。</summary>
     internal bool ShowsPhotosOf(string folder) => _photos.All(p => string.Equals(Path.GetDirectoryName(p.Path),
@@ -429,8 +449,8 @@ public partial class MainWindow : Window
         Session.Text = Editor.Text ?? "";
         ShowState("");
         if (Session.File.Kind != RecordKind.Note) return;
-        _previewTimer.Stop();
-        _previewTimer.Start();
+        _links.Update();
+        _previewTimer.Start(); // 動いていれば始め直さない。打ち続けている間も、プレビューが追い付く
     }
 
     /// <summary>手動保存。競合したときは編集内容を別のファイルに残し、外部の変更を読み直す。</summary>
