@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <!-- ビルド時に Avalonia へ利用状況を送る部品を動かさない -->
+    <PackageReference Include="Avalonia.AvaloniaEdit" Version="12.0.0" />
     <PackageReference Include="Avalonia.BuildServices" Version="12.0.0" ExcludeAssets="all" PrivateAssets="all" />
     <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
