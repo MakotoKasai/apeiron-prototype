@@ -169,6 +169,67 @@ public class WindowTests
     }
 
     [AvaloniaFact]
+    public void 索引を更新できない間は_保存済みの本文を直接検索し_直れば通常の検索に戻る()
+    {
+        using var screen = new Screen();
+        var index = Path.Combine(screen.Area.WorkspaceFolder, ".apeiron", "database", "index.sqlite3");
+        void Sql(string command)
+        {
+            using var db = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={index};Pooling=False");
+            db.Open();
+            using var sql = db.CreateCommand();
+            sql.CommandText = command;
+            sql.ExecuteNonQuery();
+        }
+        // 前の内容を読めるが、作り直せない状態。ファイルの権限と違い、管理者として動く環境でも効く
+        Sql("ALTER TABLE memos RENAME TO old; CREATE VIEW memos AS SELECT * FROM old");
+        screen.Select("sample-a");
+        screen.Editor.Text = screen.Editor.Text!.Replace("窓のひかり", "窓の光");
+        screen.Window.Save();
+        Screen.Settle();
+        Assert.Contains("索引を作れませんでした", screen.Find<TextBlock>("Warnings").Text);
+        Search(screen, "光");
+        Assert.Equal(["sample-a"], Results(screen));
+        Search(screen, "ひかり"); // 古い索引と、取り込んだときの原文には残っている
+        Assert.Empty(Results(screen));
+        screen.Editor.Text += "未保存の語";
+        Screen.Settle();
+        Search(screen, "未保存の語");
+        Assert.Empty(Results(screen));
+        screen.Window.Save();
+        Screen.Settle();
+        Assert.Equal(["sample-a"], Results(screen));
+
+        // 開いているフォルダの外のメモは、索引がなくても結果に出さない
+        foreach (var (folder, found) in new (string, string[])[]
+                 {
+                     (Directory.CreateDirectory(Path.Combine(screen.Area.Root, "other")).FullName, []),
+                     (Path.Combine(screen.Area.Root, "avalonia", "photos"), ["sample-b"]),
+                 })
+        {
+            screen.Window.PickFolder = () => Task.FromResult<string?>(folder);
+            Assert.Null(screen.Window.OpenPhotosAsync().GetAwaiter().GetResult());
+            screen.Window.ShowScreenAsync(photos: false).GetAwaiter().GetResult();
+            Search(screen, "構図");
+            Assert.Equal(found, Results(screen));
+        }
+        Sql("DROP VIEW memos; ALTER TABLE old RENAME TO memos");
+
+        // 次に作り直せたら、索引での検索に戻る
+        Search(screen, "未保存の語");
+        screen.Select("sample-a");
+        screen.Editor.Text = screen.Editor.Text!.Replace("未保存の語", "直った語");
+        screen.Window.Save();
+        Screen.Settle();
+        Assert.False(screen.Find<Control>("WarningPanel").IsVisible);
+        Sql("DELETE FROM memos WHERE body LIKE '%直った語%'"); // 索引を使っていることの確認
+        Search(screen, "直った語");
+        Assert.Empty(Results(screen));
+        Search(screen, "構図");
+        Assert.Equal(["sample-b"], Results(screen));
+    }
+
+    [AvaloniaFact]
     public void 未保存のまま検索の結果を開くと_先に確認する()
     {
         using var screen = new Screen();

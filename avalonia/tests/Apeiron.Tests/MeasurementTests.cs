@@ -32,9 +32,13 @@ public class MeasurementTests
         private int _next;
         public List<Key> Sent { get; } = [];
 
-        public void TurnOnIme() => ImeTurned = true;
-        public void RestoreIme() => ImeTurned = false;
-        public bool ImeTurned { get; private set; }
+        /// <summary>今の日本語入力の設定。null なら読み取れない。</summary>
+        public ImeStatus? Ime { get; set; } = new(false, 0, 0);
+        public List<ImeStatus> ImeWrites { get; } = [];
+        private ImeSwitch? _ime;
+        private ImeSwitch Switch => _ime ??= new ImeSwitch(() => Ime, status => { ImeWrites.Add(status); Ime = status; });
+        public bool TurnOnIme() => Switch.TurnOn();
+        public bool RestoreIme() => Switch.Restore();
 
         public void Send(Key key, bool down)
         {
@@ -82,6 +86,7 @@ public class MeasurementTests
     private sealed class Run : IDisposable
     {
         private readonly string _raw = Directory.CreateTempSubdirectory("apeiron-raw-").FullName;
+        public string Raw => _raw;
         public TestArea Area { get; } = new();
         public string Log => Path.Combine(Area.Root, "log.csv");
         public string[][] Rows => File.ReadAllLines(Log).Skip(1).Select(l => l.Split(',')).ToArray();
@@ -93,13 +98,16 @@ public class MeasurementTests
                 File.WriteAllBytes(Path.Combine(_raw, $"SECRET{i}.ARW"), FakeArw.Build(image, 1));
         }
 
+        public JsonElement Result { get; private set; }
+
         /// <summary>結果の概要の error を返す。</summary>
         public async Task<string?> GoAsync(MeasureStep[] steps, Func<MainWindow, FakeKeyboard>? keyboard = null,
-            int prefetch = 2, Action<Photo>? before = null, string? database = null)
+            int prefetch = 2, Action<Photo>? before = null, string? database = null,
+            string? photos = null)
         {
             var job = new MeasureJob
             {
-                Log = Log, Photos = _raw, Database = database, Prefetch = prefetch, Steps = steps,
+                Log = Log, Photos = photos ?? _raw, Database = database, Prefetch = prefetch, Steps = steps,
                 LaunchedMs = (DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds,
                 Expected = JsonDocument.Parse(File.ReadAllText(Path.Combine(TestArea.Repository,
                         "shared/test-data/samples/search-expected.json"))).RootElement.GetProperty("terms").EnumerateArray()
@@ -125,8 +133,8 @@ public class MeasurementTests
             }
             window.Close(); // 未保存の確認が出れば閉じない
             Assert.False(window.IsVisible);
-            var error = JsonDocument.Parse(File.ReadAllText(Path.ChangeExtension(Log, ".json")))
-                .RootElement.GetProperty("error").GetString();
+            Result = JsonDocument.Parse(File.ReadAllText(Path.ChangeExtension(Log, ".json"))).RootElement;
+            var error = Result.GetProperty("error").GetString();
             Assert.Equal(error is null, await run);
             return error;
         }
@@ -230,8 +238,58 @@ public class MeasurementTests
             window => keyboard = new FakeKeyboard(window) { Candidates = ["輝", "ヒカリ"] });
         Assert.Contains("1 回目、変換の前は「ひかり」", error);
         Assert.Contains("「輝」「ヒカリ」", error);
-        Assert.False(keyboard!.ImeTurned); // 止まっても、日本語入力を元に戻す
+        Assert.NotEmpty(keyboard!.ImeWrites);
+        Assert.Equal(new ImeStatus(false, 0, 0), keyboard.Ime); // 止まっても、日本語入力を元に戻す
         Assert.False(File.Exists(run.Log));
+    }
+
+    [AvaloniaFact]
+    public async Task 測定先を開けないか_RAWがなければ_前の写真を測らずに止める()
+    {
+        using var run = new Run(photos: 3);
+        var empty = Directory.CreateDirectory(Path.Combine(run.Area.Root, "empty")).FullName;
+        foreach (var (folder, reason) in new[] { (Path.Combine(run.Area.Root, "missing"), "写真のフォルダが見つかりません"),
+                     (empty, "RAW（.arw）がありません") })
+        {
+            var error = await run.GoAsync([new("B01"), new("B02")], photos: folder);
+            Assert.Contains(reason, error);
+            Assert.DoesNotContain(run.Area.Root, error);
+            Assert.False(run.Result.TryGetProperty("photos", out _));
+            Assert.False(File.Exists(run.Log));
+        }
+
+        Assert.Null(await run.GoAsync([new("B01"), new("B02")]));
+        Assert.Equal(3, run.Result.GetProperty("photos").GetInt32());
+        Assert.Equal(5, run.Rows.Count(r => r[Status] == "ok"));
+    }
+
+    [AvaloniaTheory]
+    [InlineData(0x00, false)]
+    [InlineData(0x01, false)]
+    [InlineData(0x00, true)] // 「光」に変換できず、途中で止まる
+    [InlineData(0x01, true)]
+    public async Task 文字入力を測り終えても止まっても_日本語入力を測定の前の設定に戻す(uint sentence, bool stops)
+    {
+        using var run = new Run(photos: 2);
+        var original = new ImeStatus(true, 0x1B, sentence);
+        FakeKeyboard? keyboard = null;
+        var error = await run.GoAsync([new("open"), new("B04", RepeatMs: 5, InputKind: "committed")],
+            window => keyboard = new FakeKeyboard(window) { Ime = original, Candidates = [stops ? "輝" : "光"] });
+        Assert.Equal(stops, error is not null);
+        Assert.Contains(keyboard!.ImeWrites, status => status.Sentence != 0 && status.Conversion == 0x19);
+        Assert.Equal(original, keyboard.Ime);
+        Assert.False(run.Result.TryGetProperty("ime_notice", out _));
+    }
+
+    [AvaloniaFact]
+    public async Task 日本語入力の設定を読み取れなければ_変えずに知らせる()
+    {
+        using var run = new Run(photos: 2);
+        FakeKeyboard? keyboard = null;
+        Assert.Null(await run.GoAsync([new("open"), new("B04", RepeatMs: 20, InputKind: "committed")],
+            window => keyboard = new FakeKeyboard(window) { Ime = null }));
+        Assert.Empty(keyboard!.ImeWrites);
+        Assert.Contains("読み取れない", run.Result.GetProperty("ime_notice").GetString());
     }
 
     [Theory]
@@ -240,9 +298,34 @@ public class MeasurementTests
     [InlineData(0x00, 0x08, 0x19, 0x08)] // 半角英数から
     [InlineData(0x1B, 0x08, 0x19, 0x08)] // カタカナから
     [InlineData(0x19, 0x00, 0x19, 0x08)] // 無変換では、スペースで変換できない
-    public void 日本語入力をひらがなにするとき_変換の方式を無変換にしない(
-        uint conversion, uint sentence, uint expected, uint expectedSentence) =>
-        Assert.Equal((expected, expectedSentence), WindowsKeyboard.Hiragana(conversion, sentence));
+    public void 日本語入力をひらがなにし_元の値のまま戻す(
+        uint conversion, uint sentence, uint expected, uint expectedSentence)
+    {
+        var original = new ImeStatus(false, conversion, sentence);
+        ImeStatus? now = original;
+        var ime = new ImeSwitch(() => now, status => now = status);
+        Assert.True(ime.TurnOn());
+        Assert.True(ime.TurnOn()); // 何度呼んでも、最初の設定を覚えている
+        Assert.Equal(new ImeStatus(true, expected, expectedSentence), now);
+        Assert.True(ime.Restore());
+        Assert.Equal(original, now);
+    }
+
+    [Fact]
+    public void 日本語入力の設定を戻せなければ知らせ_次の機会に元の設定へ戻す()
+    {
+        var original = new ImeStatus(true, 0x19, 0);
+        ImeStatus? now = original;
+        var locked = false;
+        var ime = new ImeSwitch(() => now, status => { if (!locked) now = status; });
+        Assert.True(ime.TurnOn());
+        locked = true;
+        Assert.False(ime.Restore());
+        locked = false;
+        Assert.True(ime.TurnOn());
+        Assert.True(ime.Restore());
+        Assert.Equal(original, now);
+    }
 
     [Fact]
     public void 架空の10万件で_4語の件数とIDの集合が期待値と一致する()

@@ -15,22 +15,67 @@ internal interface IKeyboard
     void Send(Key key, bool down);
 
     /// <summary>日本語入力をひらがなにする。画面のスレッドから呼ぶ。</summary>
-    void TurnOnIme();
+    /// <returns>今の設定を読み取れなければ、何も変えずに false。</returns>
+    bool TurnOnIme();
 
-    /// <summary>日本語入力を、最初に TurnOnIme を呼ぶ前の状態に戻す。画面のスレッドから呼ぶ。</summary>
-    void RestoreIme();
+    /// <summary>日本語入力を、最初に TurnOnIme を呼ぶ前の設定にそのまま戻す。画面のスレッドから呼ぶ。</summary>
+    /// <returns>戻せたら true。変えていなかったときも true。</returns>
+    bool RestoreIme();
 }
 
-/// <summary>Windows に打鍵として渡す。IME とアプリには、実際のキーボードと同じ経路で届く。</summary>
-internal sealed class WindowsKeyboard(Window window) : IKeyboard
+/// <summary>日本語入力の設定。Conversion は入力の方式、Sentence は変換の方式（0 は無変換）。</summary>
+internal readonly record struct ImeStatus(bool Open, uint Conversion, uint Sentence);
+
+/// <summary>日本語入力の設定を、測定の間だけ変えて元に戻す。</summary>
+/// <param name="read">今の設定。読み取れなければ null。</param>
+/// <param name="write">設定を変える。</param>
+internal sealed class ImeSwitch(Func<ImeStatus?> read, Action<ImeStatus> write)
 {
-    private const uint KeyUp = 0x0002, ExtendedKey = 0x0001;
     private const uint Native = 0x0001, Katakana = 0x0002, FullShape = 0x0008, Roman = 0x0010;
     private const uint PhrasePredict = 0x0008;
 
-    private readonly nint _window = window.TryGetPlatformHandle()!.Handle;
+    private ImeStatus? _before;
 
-    private (bool Open, uint Conversion, uint Sentence)? _before;
+    public bool TurnOn()
+    {
+        if (read() is not { } before) return false;
+        _before ??= before;
+        write(before with { Open = true });
+        // オンにすると変わる設定もあるので、読み直して、足りない所だけを変える
+        if (read() is { } opened && ForTyping(opened) is var wanted && wanted != opened) write(wanted);
+        return true;
+    }
+
+    /// <summary>取っておいた設定を、値を補わずにそのまま戻す。無変換だったなら無変換に戻る。</summary>
+    public bool Restore()
+    {
+        if (_before is not { } before) return true;
+        write(before);
+        if (read() != before) return false; // 取っておいた設定は捨てず、次の機会にもう一度戻す
+        _before = null;
+        return true;
+    }
+
+    /// <summary>ひらがな・ローマ字。変換の方式は、スペースで変換できない無変換のときだけ標準にする。</summary>
+    private static ImeStatus ForTyping(ImeStatus status) => status with
+    {
+        Conversion = (status.Conversion | Native | FullShape | Roman) & ~Katakana,
+        Sentence = status.Sentence == 0 ? PhrasePredict : status.Sentence,
+    };
+}
+
+/// <summary>Windows に打鍵として渡す。IME とアプリには、実際のキーボードと同じ経路で届く。</summary>
+internal sealed class WindowsKeyboard : IKeyboard
+{
+    private const uint KeyUp = 0x0002, ExtendedKey = 0x0001;
+    private readonly nint _window;
+    private readonly ImeSwitch _ime;
+
+    public WindowsKeyboard(Window window)
+    {
+        _window = window.TryGetPlatformHandle()!.Handle;
+        _ime = new ImeSwitch(ReadIme, WriteIme);
+    }
 
     public bool IsReady => GetForegroundWindow() == _window;
 
@@ -55,37 +100,31 @@ internal sealed class WindowsKeyboard(Window window) : IKeyboard
             throw new Win32Exception(Marshal.GetLastPInvokeError());
     }
 
-    public void TurnOnIme()
+    public bool TurnOnIme() => _ime.TurnOn();
+    public bool RestoreIme() => _ime.Restore();
+
+    private ImeStatus? ReadIme()
+    {
+        var context = ImmGetContext(_window);
+        if (context == 0) return null;
+        try
+        {
+            return ImmGetConversionStatus(context, out var conversion, out var sentence)
+                ? new ImeStatus(ImmGetOpenStatus(context), conversion, sentence) : null;
+        }
+        finally { ImmReleaseContext(_window, context); }
+    }
+
+    private void WriteIme(ImeStatus status)
     {
         var context = ImmGetContext(_window);
         if (context == 0) return;
-        if (ImmGetConversionStatus(context, out var conversion, out var sentence))
-            _before ??= (ImmGetOpenStatus(context), conversion, sentence);
-        ImmSetOpenStatus(context, true);
-        // オンにした後の状態から、足りない所だけを変える
-        if (ImmGetConversionStatus(context, out conversion, out sentence)
-            && Hiragana(conversion, sentence) is var wanted && wanted != (conversion, sentence))
-            ImmSetConversionStatus(context, wanted.Conversion, wanted.Sentence);
+        // オンにすると入力の方式が変わることがあるので、オンは先に、オフは後にする
+        if (status.Open) ImmSetOpenStatus(context, true);
+        ImmSetConversionStatus(context, status.Conversion, status.Sentence);
+        if (!status.Open) ImmSetOpenStatus(context, false);
         ImmReleaseContext(_window, context);
     }
-
-    public void RestoreIme()
-    {
-        if (_before is not { } before) return;
-        var context = ImmGetContext(_window);
-        if (context == 0) return;
-        ImmSetConversionStatus(context, before.Conversion, Hiragana(before.Conversion, before.Sentence).Sentence);
-        ImmSetOpenStatus(context, before.Open);
-        ImmReleaseContext(_window, context);
-        _before = null;
-    }
-
-    /// <summary>
-    /// ひらがな・ローマ字にした入力の方式と、変換の方式。変換の方式は作者の設定のまま変えない。
-    /// ただし 0（無変換）ではスペースで変換できないので、標準に戻す。以前の配布物が誤って 0 にしていた。
-    /// </summary>
-    internal static (uint Conversion, uint Sentence) Hiragana(uint conversion, uint sentence) =>
-        ((conversion | Native | FullShape | Roman) & ~Katakana, sentence == 0 ? PhrasePredict : sentence);
 
     // 64 ビットの INPUT 構造体のうち、キー入力で使う部分。全体の大きさは 40 バイト
     [StructLayout(LayoutKind.Explicit, Size = 40)]

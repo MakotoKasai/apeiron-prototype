@@ -31,6 +31,8 @@ if ($text -match "FAKE0|apeiron-fake-raw") { throw "写真の名前か場所が�
 # 初回の準備。再起動していなければ、初回として測らせない
 python $measure reset
 $PSNativeCommandUseErrorActionPreference = $false
-python $measure initial --drive ssd --photos $Raw
-if ($LASTEXITCODE -ne 1) { throw "再起動せずに初回を測れてしまいます" }
+foreach ($command in "initial", "extra") {
+    python $measure $command --drive ssd --photos $Raw
+    if ($LASTEXITCODE -ne 1) { throw "再起動せずに $command を測れてしまいます" }
+}
 $global:LASTEXITCODE = 0

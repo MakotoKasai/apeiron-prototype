@@ -259,16 +259,25 @@ internal sealed class Measurement
         };
         _window.Enlarged.Changed += Check;
         Photos.Progressed += Check;
-        await _window.OpenPhotosAsync();
-        if (_window.PhotoCount == 0) throw new MeasureException("写真のフォルダを開けないか、RAW がありません");
-        // 一覧が描かれ、次の入力を受け取れるようになった時点
-        await DrawnAsync();
-        await Dispatcher.UIThread.InvokeAsync(() => operable.Ended = Now, DispatcherPriority.Input);
-        await QuietAsync();
-        Check();
-        await WaitAsync(() => first.Ended is not null && all.Ended is not null, 30, null);
-        _window.Enlarged.Changed -= Check;
-        Photos.Progressed -= Check;
+        try
+        {
+            // 開けなかったときは前の写真が残るので、その写真を測らないように確かめる
+            if (await _window.OpenPhotosAsync() is { } reason)
+                throw new MeasureException($"写真のフォルダを開けません。{reason}");
+            if (_window.PhotoCount == 0) throw new MeasureException("写真のフォルダの直下に RAW（.arw）がありません");
+            if (!_window.ShowsPhotosOf(folder)) throw new MeasureException("指定したフォルダと違う写真が出ています");
+            // 一覧が描かれ、次の入力を受け取れるようになった時点
+            await DrawnAsync();
+            await Dispatcher.UIThread.InvokeAsync(() => operable.Ended = Now, DispatcherPriority.Input);
+            await QuietAsync();
+            Check();
+            await WaitAsync(() => first.Ended is not null && all.Ended is not null, 30, null);
+        }
+        finally
+        {
+            _window.Enlarged.Changed -= Check;
+            Photos.Progressed -= Check;
+        }
         _result["photos"] = _window.PhotoCount;
         if (step is null) return;
         Write(step, "first_photo", Drawn, [first]);
@@ -391,7 +400,8 @@ internal sealed class Measurement
         {
             await stop.CancelAsync();
             await loading;
-            _keyboard.RestoreIme();
+            if (!_keyboard.RestoreIme())
+                _result["ime_notice"] = "日本語入力の設定を、測定の前と同じに戻せませんでした。ATOK の設定を確かめてください";
             _window.OpenForTyping(); // 打った文を捨て、保存済みの内容に戻す
         }
         if (step.Loading) _result[$"background_loads_{step.InputKind}"] = loads;
@@ -497,7 +507,12 @@ internal sealed class Measurement
         for (var i = 0; i < 20; i++)
         {
             _window.Editor.Focus();
-            _keyboard.TurnOnIme();
+            if (!_keyboard.TurnOnIme())
+            {
+                const string notice = "日本語入力の設定を読み取れないため、自動では変えません";
+                _result["ime_notice"] = notice;
+                _window.ShowNotice($"{notice}。ひらがな・ローマ字入力にしてください");
+            }
             await Task.Delay(200);
             await PressAsync(Key.A);
             await WaitAsync(() => preedit() != "", 1, null);

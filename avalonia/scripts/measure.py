@@ -22,6 +22,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent  # 配布物を展開したフォルダ
 RUNS = 3
+EXTRA_RUNS = 3
 
 
 class MeasureError(Exception):
@@ -34,6 +35,7 @@ class Package:
         self.workspace = root / "test-area" / "avalonia" / "workspace"
         self.database = root / "test-area" / "avalonia" / "search" / "memos-100k.sqlite3"
         self.results = root / "results"
+        self.extra = self.results / "extra"  # 再起動後の追加測定。標準の記録と集計には混ぜない
         self.marker = self.results / "cache-cleared.txt"
         info = (root / "build-info.txt").read_text(encoding="utf-8")
         self.commit = re.search(r"コミット ([0-9a-f]{40})", info)[1]
@@ -92,6 +94,8 @@ def launch(package: Package, args: argparse.Namespace, out: Path, conditions: di
         raise MeasureError(f"アプリが結果を書かずに終わりました（コード {code}）")
     result = json.loads(summary.read_text(encoding="utf-8"))
     summary.unlink()
+    if notice := result.pop("ime_notice", ""):
+        print(f"  注意: {notice}")
     if result["error"] or code:
         raise MeasureError(result["error"] or f"アプリがコード {code} で終わりました")
     if problem := result.pop("typing_problem", ""):
@@ -126,15 +130,22 @@ def typing_steps() -> list[dict]:
 
 # ---- 測定のまとまり ----
 
+def log_of(package: Package, drive: str, phase: str, run: int) -> Path:
+    return package.results / f"avalonia-{drive}-{phase}-run{run}.csv"
+
+
+def extra_log_of(package: Package, drive: str, run: int) -> Path:
+    return package.extra / f"avalonia-{drive}-initial-extra{run}.csv"
+
+
+def has_record(target: Path) -> bool:
+    """記録が、概要だけでも残っているか。あれば上書きしない。"""
+    return target.exists() or target.with_suffix(".json").exists()
+
+
 def measure_run(package: Package, args: argparse.Namespace, phase: str, run: int) -> None:
-    """1 回分（同じ run 番号の全部の条件）を測る。途中で止まった回は、別の場所に残して使わない。"""
-    name = f"avalonia-{args.drive}-{phase}-run{run}"
-    target = package.results / f"{name}.csv"
-    if target.exists():
-        print(f"{run} 回目は記録があるので飛ばします（{target.name}）")
-        return
+    """1 回分（同じ run 番号の全部の条件）を測る。"""
     initial = phase == "initial"
-    conditions = conditions_of(package, args, args.drive, phase, run)
     delay, repeat = args.hold
     launches: list[tuple[str, list[dict], int]] = [
         ("起動・一覧・切り替え", [step("B01"), step("B02"), AUTO, PASS, SEARCH], 2)]
@@ -147,20 +158,30 @@ def measure_run(package: Package, args: argparse.Namespace, phase: str, run: int
                 ("切り替え（先読みなし）", [OPEN, AUTO, PASS], 0),
                 ("切り替え（長押し）", [OPEN, step("B03", InputMode="hold", RepeatMs=repeat,
                                                    InitialDelayMs=delay)], 2)]
-    work = package.results / f"{name}-working"
+    record(package, args, log_of(package, args.drive, phase, run),
+           conditions_of(package, args, args.drive, phase, run), f"{run} 回目", launches)
+
+
+def record(package: Package, args: argparse.Namespace, target: Path, conditions: dict[str, str],
+           label: str, launches: list[tuple[str, list[dict], int]]) -> None:
+    """アプリを順に起動し、全部が終わったら target に残す。途中で止まった回は、別の場所に残して使わない。"""
+    if has_record(target):
+        raise MeasureError(f"記録がすでにあるので測りません（{target.name}）")
+    folder, name = target.parent, target.stem
+    work = folder / f"{name}-working"
     if work.exists():  # 前に、測定の途中で閉じられた
-        work.rename(package.results / f"{name}-stopped-{time.strftime('%Y%m%d-%H%M%S')}-old")
+        work.rename(folder / f"{name}-stopped-{time.strftime('%Y%m%d-%H%M%S')}-old")
     work.mkdir(parents=True)
     logs, results = [], []
     try:
         for number, (title, steps, prefetch) in enumerate(launches, 1):
-            print(f"{run} 回目 {number}/{len(launches)}　{title}", flush=True)
+            print(f"{label} {number}/{len(launches)}　{title}", flush=True)
             log = work / f"{number}.csv"
             results.append(launch(package, args, log, conditions, steps, prefetch))
             logs.append(log.read_text(encoding="utf-8-sig").splitlines())
             time.sleep(2)
     except (MeasureError, KeyboardInterrupt):
-        stopped = package.results / f"{name}-stopped-{time.strftime('%Y%m%d-%H%M%S')}"
+        stopped = folder / f"{name}-stopped-{time.strftime('%Y%m%d-%H%M%S')}"
         work.rename(stopped)
         print(f"ここまでの記録は {stopped.name} に残しました（集計には使いません）")
         raise
@@ -168,7 +189,7 @@ def measure_run(package: Package, args: argparse.Namespace, phase: str, run: int
     temp = work / "all.csv"
     temp.write_text("\n".join(lines) + "\n", encoding="utf-8")
     temp.rename(target)
-    (package.results / f"{name}.json").write_text(
+    target.with_suffix(".json").write_text(
         json.dumps({k: v for r in results for k, v in r.items()}, ensure_ascii=False), encoding="utf-8")
     for file in work.iterdir():
         file.unlink()
@@ -214,9 +235,15 @@ def cmd_check(package: Package, args: argparse.Namespace) -> None:
 
 def cmd_redisplay(package: Package, args: argparse.Namespace) -> None:
     package.results.mkdir(exist_ok=True)
+    measured = 0
     for run in range(1, args.runs + 1):
+        target = log_of(package, args.drive, "redisplay", run)
+        if has_record(target):
+            print(f"{run} 回目は記録があるので飛ばします（{target.name}）")
+            continue
         measure_run(package, args, "redisplay", run)
-    print("終わりました。PC を使って構いません")
+        measured += 1
+    print("終わりました。PC を使って構いません" if measured else "どの回も記録があるため、測っていません")
 
 
 def cmd_reset(package: Package, _: argparse.Namespace) -> None:
@@ -233,18 +260,70 @@ def cmd_reset(package: Package, _: argparse.Namespace) -> None:
         file.unlink()
     package.results.mkdir(exist_ok=True)
     package.marker.write_text(str(time.time()), encoding="utf-8")
-    print(f"画像の控えを {len(files)} 件消しました。PC を「再起動」してから、initial を実行してください")
+    print(f"画像の控えを {len(files)} 件消しました。PC を「再起動」してから、initial か extra を実行してください")
 
 
-def cmd_initial(package: Package, args: argparse.Namespace) -> None:
+def use_marker(package: Package) -> None:
+    """reset と再起動が済んでいることを確かめ、準備済みの目印を消す。1 度測ると初回ではなくなる。"""
     cache = package.workspace / ".apeiron" / "cache"
     if not package.marker.is_file() or cache.exists() and any(cache.iterdir()):
         raise MeasureError("先に reset を実行し、PC を再起動してください")
     if started_at() < float(package.marker.read_text(encoding="utf-8")):
         raise MeasureError("reset の後に PC を再起動していません（「シャットダウン」ではなく「再起動」）")
-    package.marker.unlink()  # 1 度測ると初回ではなくなる
+    package.marker.unlink()
+
+
+def cmd_initial(package: Package, args: argparse.Namespace) -> None:
+    target = log_of(package, args.drive, "initial", 1)
+    if has_record(target):  # 目印を消す前に確かめ、再起動をむだにしない
+        raise MeasureError(f"初回の記録がすでにあるので、測っていません（{target.name}）。追加で測るときは extra を使います")
+    use_marker(package)
     measure_run(package, args, "initial", 1)
     print("終わりました。PC を使って構いません")
+
+
+def extra_done(package: Package, drive: str) -> int:
+    return sum(extra_log_of(package, drive, n).exists() for n in range(1, EXTRA_RUNS + 1))
+
+
+def cmd_extra(package: Package, args: argparse.Namespace) -> None:
+    """再起動後の起動（B01）を、初回の記録とは別に 1 回ずつ測る。HDD では続けて B02 も測る。"""
+    free = [n for n in range(1, EXTRA_RUNS + 1) if not has_record(extra_log_of(package, args.drive, n))]
+    if not free:
+        raise MeasureError(f"{args.drive.upper()} の追加測定は {EXTRA_RUNS} 回分の記録があるので、測っていません")
+    use_marker(package)
+    number = free[0]
+    steps = [step("B01"), step("B02")] if args.drive == "hdd" else [step("B01")]
+    # run 1 は標準の初回。続きの番号にし、標準の集計に誤って渡しても計画にない回として止まるようにする
+    record(package, args, extra_log_of(package, args.drive, number),
+           conditions_of(package, args, args.drive, "initial", number + 1), f"追加 {number} 回目",
+           [("起動と一覧" if args.drive == "hdd" else "起動", steps, 2)])
+    print(f"追加 {number} 回目を記録しました（SSD {extra_done(package, 'ssd')}/{EXTRA_RUNS}、"
+          f"HDD {extra_done(package, 'hdd')}/{EXTRA_RUNS}）。PC を使って構いません")
+
+
+def cmd_extra_summary(package: Package, _: argparse.Namespace) -> None:
+    """追加測定の時間を 1 つの表にする。標準の集計には入れない。"""
+    rows = []
+    for drive in ("ssd", "hdd"):
+        print(f"{drive.upper()}: {extra_done(package, drive)}/{EXTRA_RUNS} 回を測り終えています")
+        for number in range(1, EXTRA_RUNS + 1):
+            log = extra_log_of(package, drive, number)
+            if not log.exists():
+                continue
+            with log.open(encoding="utf-8-sig", newline="") as file:
+                for row in csv.DictReader(file):
+                    done = row["status"] == "ok"
+                    rows.append([row["commit"], row["os"], drive, number, row["scenario"], row["metric"],
+                                 f"{float(row['ended_ms']) - float(row['started_ms']):.1f}" if done else "",
+                                 row["status"]])
+    if not rows:
+        raise MeasureError("追加測定の記録がありません")
+    out = package.extra / f"summary-extra-{time.strftime('%Y%m%d-%H%M%S')}.csv"
+    with out.open("x", encoding="utf-8-sig", newline="") as file:
+        csv.writer(file).writerows(
+            [["commit", "os", "drive", "extra", "scenario", "metric", "ms", "status"], *rows])
+    print(f"→ extra\\{out.name}")
 
 
 def cmd_summary(package: Package, args: argparse.Namespace) -> None:
@@ -282,10 +361,12 @@ def main(argv: list[str] | None = None) -> int:
             ("redisplay", cmd_redisplay, "再表示を 3 回測る"),
             ("reset", cmd_reset, "初回の準備。画像の控えを消す"),
             ("initial", cmd_initial, "再起動した後に、初回を 1 回測る"),
+            ("extra", cmd_extra, "再起動した後に、起動（HDD は一覧も）を追加で 1 回測る"),
+            ("extra-summary", cmd_extra_summary, "追加測定の時間を表にする"),
             ("summary", cmd_summary, "これまでの記録を集計する")):
         command = commands.add_parser(name, help=text, description=text)
         command.set_defaults(function=function)
-        if name in ("check", "redisplay", "initial"):
+        if name in ("check", "redisplay", "initial", "extra"):
             command.add_argument("--photos", type=Path, required=True, help="RAW をコピーしたフォルダ")
             command.add_argument("--view", type=view_size, default="1280x856",
                                  help="写真を表示する領域の大きさ（ピクセル）")
@@ -295,7 +376,7 @@ def main(argv: list[str] | None = None) -> int:
             command.add_argument("--data-origin", default="measured", help=argparse.SUPPRESS)
             command.add_argument("--runs", type=int, default=RUNS, help=argparse.SUPPRESS)
             command.add_argument("--skip-typing", action="store_true", help=argparse.SUPPRESS)
-        if name in ("redisplay", "initial"):
+        if name in ("redisplay", "initial", "extra"):
             command.add_argument("--drive", choices=("ssd", "hdd"), required=True)
     args = parser.parse_args(argv)
     try:

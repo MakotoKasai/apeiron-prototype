@@ -23,9 +23,10 @@ dotnet run --project avalonia/src/Apeiron.App -- --workspace work/avalonia/works
 cd avalonia
 dotnet build -c Release
 dotnet tests/Apeiron.Tests/bin/Release/net10.0/Apeiron.Tests.dll
+py -m unittest discover -s scripts/tests
 ~~~
 
-`--filter-class Apeiron.Tests.SaveTests` で保存の中断と競合だけを動かせます。Windows 以外では、Windows の窓とファイルの排他を使う 5 件を省略します。
+最後の行は、測定の道具（measure.py）の試験です。`--filter-class Apeiron.Tests.SaveTests` で保存の中断と競合だけを動かせます。Windows 以外では、Windows の窓とファイルの排他を使う 5 件を省略します。
 
 ## 配布物を作る
 

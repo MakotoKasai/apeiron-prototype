@@ -27,6 +27,7 @@ public partial class MainWindow : Window
     private IReadOnlyList<Photo> _photos = [];
     private Entry? _current;
     private IReadOnlyList<Entry> _entries = [];
+    private WorkspaceContents? _unindexed; // 索引を更新できなかったときだけ、最後に読んだ正本の中身
     private string? _term;        // 絞り込んでいる検索語。null ならすべて出す
     private bool _loading;        // 画面の側から一覧の選択を書き換えている間
     private bool _leaving;        // 保存・破棄・キャンセルを尋ねている間
@@ -159,9 +160,12 @@ public partial class MainWindow : Window
         return folders is [var folder, ..] ? folder.TryGetLocalPath() ?? "" : null;
     }
 
-    internal async Task OpenPhotosAsync()
+    /// <summary>選んだフォルダを開く。開けなければ、前の写真を出したままにする。</summary>
+    /// <returns>開けなかった理由。開けたら null。場所や写真の名前は含まない。</returns>
+    internal async Task<string?> OpenPhotosAsync()
     {
-        if (_workspace is null || _leaving || await PickFolder() is not { } folder || !await CanLeaveAsync()) return;
+        if (_workspace is null || _leaving || await PickFolder() is not { } folder || !await CanLeaveAsync())
+            return "フォルダを開く操作が取り消されました";
         try
         {
             if (folder == "") throw new RecordException("この場所は開けません。この PC の中のフォルダを指定してください");
@@ -169,8 +173,9 @@ public partial class MainWindow : Window
         }
         catch (Exception error) when (error is RecordException or ArgumentException or IOException)
         {
-            ShowState(error is RecordException ? error.Message : "写真のフォルダを開けません");
-            return;
+            var reason = error is RecordException ? error.Message : "写真のフォルダを開けません";
+            ShowState(reason);
+            return reason;
         }
         _current = null;
         Session = null;
@@ -179,6 +184,7 @@ public partial class MainWindow : Window
         if (_current is null) Load(new Entry("", "", null, null));
         SetScreen(photos: true);
         ShowState(_photos.Count == 0 ? "このフォルダの直下に RAW（.arw）がありません" : "");
+        return null;
     }
 
     // ---- 一覧 ----
@@ -194,11 +200,13 @@ public partial class MainWindow : Window
         try
         {
             index.Rebuild(contents);
+            _unindexed = null;
         }
         catch (RecordException error)
         {
             // 索引がなくても正本から読めるので、編集は続けられる
             warnings.Add(error.Message);
+            _unindexed = contents;
             memosOf = id => contents.Memos.Where(m => m.Fields.PhotoId == id)
                 .Select(m => m.File).ToList();
         }
@@ -249,7 +257,10 @@ public partial class MainWindow : Window
         {
             try
             {
-                var found = new RecordIndex(_workspace!).Search(_term).ToHashSet();
+                // 索引を更新できなかったら、古い索引は使わず、一覧と同じ時点の保存済みの本文を直接探す
+                var found = (_unindexed is { } contents
+                    ? contents.Memos.Where(m => m.Body.Contains(_term, StringComparison.Ordinal)).Select(m => m.File)
+                    : new RecordIndex(_workspace!).Search(_term)).ToHashSet();
                 // 写真のないメモは一覧にないので、結果にも出ない
                 shown = _entries.Where(e => e.Photo is not null && e.Record is { } r && found.Contains(r)).ToList();
                 SearchState.Text = $"「{_term}」{shown.Count} 件";
@@ -367,6 +378,11 @@ public partial class MainWindow : Window
     // ---- 測定（Measurement）だけが使う操作 ----
 
     internal int PhotoCount => _photos.Count;
+
+    /// <summary>出ている写真がすべて、指定したフォルダの直下にある。</summary>
+    internal bool ShowsPhotosOf(string folder) => _photos.All(p => string.Equals(Path.GetDirectoryName(p.Path),
+        Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)),
+        OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal));
 
     /// <summary>画面に出さない写真を 1 枚読む。終わりまで行ったら先頭に戻る。別のスレッドから呼ぶ。</summary>
     internal void LoadUnseen(int number)
