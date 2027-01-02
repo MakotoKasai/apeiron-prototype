@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using Apeiron.Core;
 using Avalonia;
@@ -367,7 +366,7 @@ internal sealed class Measurement
         _window.OpenForTyping();
         await DrawnAsync();
         var presenter = editor.GetVisualDescendants().OfType<TextPresenter>().Single();
-        string Preedit() => (presenter.PreeditText ?? "").Normalize(NormalizationForm.FormKC).ToLowerInvariant();
+        string Preedit() => HalfWidth(presenter.PreeditText ?? "");
         using var stop = new CancellationTokenSource();
         var loads = 0;
         var loading = !step.Loading ? Task.CompletedTask : Task.Run(() =>
@@ -398,6 +397,13 @@ internal sealed class Measurement
         if (step.Loading) _result[$"background_loads_{step.InputKind}"] = loads;
         Write(step, "text_drawn", Drawn, trials, view: false, loading: step.Loading);
     }
+
+    /// <summary>
+    /// 変換中の全角の英字（「ひｋ」など）を、比べるために半角の小文字にする。
+    /// string.Normalize は、ICU を使わない設定（InvariantGlobalization）では全角を半角にしない。
+    /// </summary>
+    internal static string HalfWidth(string text) => string.Concat(text.Select(
+        c => c is >= '\uFF01' and <= '\uFF5E' ? (char)(c - 0xFEE0) : c)).ToLowerInvariant();
 
     private async Task<Trial[]> ComposeAsync(MeasureStep step, TextPresenter presenter, Func<string> preedit)
     {

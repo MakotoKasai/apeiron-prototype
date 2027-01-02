@@ -43,6 +43,10 @@ public class MeasurementTests
             Dispatcher.UIThread.Post(() => Receive(key));
         }
 
+        // 実際の ATOK は、かなになる前の英字を全角で出す
+        private static string FullWidth(string text) => string.Concat(text.Select(
+            c => c is >= 'a' and <= 'z' ? (char)(c + 0xFEE0) : c));
+
         private void Receive(Key key)
         {
             var editor = window.FindControl<TextBox>("Editor")!;
@@ -68,7 +72,8 @@ public class MeasurementTests
                     break;
                 default:
                     _typed += char.ToLowerInvariant(key.ToString()[0]);
-                    presenter.PreeditText = Convert(_typed == "a" ? "あ" : Measurement.Composed[_typed.Length - 1]);
+                    presenter.PreeditText = Convert(FullWidth(
+                        _typed == "a" ? "あ" : Measurement.Composed[_typed.Length - 1]));
                     break;
             }
         }
