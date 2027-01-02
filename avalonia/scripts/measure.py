@@ -188,15 +188,26 @@ def cmd_check(package: Package, args: argparse.Namespace) -> None:
     print(f"長押しは、開始待ち {delay} ms・間隔 {repeat} ms で測ります（Windows の設定）")
     if args.skip_typing:
         return
-    print("続けて、日本語入力を 1 分ほど試します", flush=True)
-    launch(package, args, log, conditions, [OPEN, *(
-        step("B04", InputKind=kind, RepeatMs=250) for kind in ("composing", "committed"))])
-    with log.open(encoding="utf-8-sig", newline="") as file:
-        bad = sum(row["status"] != "ok" for row in csv.DictReader(file))
-    log.unlink()
-    if bad:
-        raise MeasureError(f"日本語入力の試しで、40 回のうち {bad} 回を記録できませんでした")
-    print("日本語入力の試し 40 回とも記録できました。準備はできています")
+    print("続けて、日本語入力を 2〜3 分試します", flush=True)
+    problems = []
+    for kind, name in (("composing", "変換中"), ("committed", "確定時")):
+        # 片方が止まっても、もう片方の結果を知らせる
+        try:
+            launch(package, args, log, conditions, [OPEN, step("B04", InputKind=kind)])
+            with log.open(encoding="utf-8-sig", newline="") as file:
+                rows = list(csv.DictReader(file))
+            log.unlink()
+            good = sum(row["status"] == "ok" for row in rows)
+            print(f"{name}: {len(rows)} 回のうち {good} 回を記録できました", flush=True)
+            if good != len(rows):
+                problems.append(f"{name}に、記録できない回がありました")
+        except MeasureError as error:
+            print(f"{name}: 止まりました", flush=True)
+            problems.append(str(error))
+        time.sleep(2)
+    if problems:
+        raise MeasureError("／".join(problems))
+    print("準備はできています")
 
 
 def cmd_redisplay(package: Package, args: argparse.Namespace) -> None:

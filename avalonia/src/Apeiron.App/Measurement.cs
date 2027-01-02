@@ -440,14 +440,20 @@ internal sealed class Measurement
         {
             await SendAsync("hikari".Select(c => Key.A + (c - 'a')).ToArray(), step.RepeatMs, step.RepeatMs,
                 hold: false, _ => { });
+            await WaitAsync(() => preedit() == "ひかり", 3, null);
             await Task.Delay(pause);
             // 変換の候補の順は辞書の学習で変わる。「光」が出るまで候補を送る
-            for (var i = 0; i < 9 && preedit() != "光"; i++)
+            var seen = new List<string> { preedit() };
+            for (var i = 0; i < 30 && preedit() != "光"; i++)
             {
+                var before = preedit();
                 await PressAsync(Key.Space);
+                // 変換が間に合わないうちに次を送ると、「光」を通り過ぎてしまう
+                await WaitAsync(() => preedit() != before, 1, null);
                 await Task.Delay(pause);
+                seen.Add(preedit());
             }
-            if (preedit() != "光") throw new MeasureException("「ひかり」を「光」に変換できませんでした");
+            if (preedit() != "光") throw new MeasureException(Describe(at + 1, seen));
             var trial = trials[at];
             await SendAsync([Key.Enter], 0, 0, hold: false, _ => trial.Started = Now);
             await WaitAsync(() => trial.Ended is not null, 5, null);
@@ -456,6 +462,20 @@ internal sealed class Measurement
         }
         presenter.PropertyChanged -= Changed;
         return trials;
+    }
+
+    /// <summary>
+    /// 変換できなかったときに、どこで止まったかを伝える文。測定用の「ひかり」から出た候補だけを含み、
+    /// 画面に出すだけで、計測ログには書かない。
+    /// </summary>
+    internal static string Describe(int trial, IReadOnlyList<string> seen)
+    {
+        static string Quote(string text) => text == "" ? "（空）" : $"「{text}」";
+        var shown = new List<string>();
+        foreach (var text in seen.Skip(1))
+            if (shown.Count == 0 || shown[^1] != Quote(text)) shown.Add(Quote(text));
+        return $"「ひかり」を「光」に変換できませんでした。{trial} 回目、変換の前は{Quote(seen[0])}、"
+            + $"スペースを {seen.Count - 1} 回送る間の表示は{string.Concat(shown.Take(12))}";
     }
 
     /// <summary>「あ」と打てるまで待つ。日本語入力を自動でオンにできなければ、作者に頼む。</summary>

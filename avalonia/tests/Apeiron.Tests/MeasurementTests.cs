@@ -25,6 +25,11 @@ public class MeasurementTests
         private string _typed = "";
         public bool IsReady { get; set; } = true;
         public Func<string, string> Convert { get; init; } = text => text;
+
+        /// <summary>スペースを押すたびに出る候補。届くまでの遅れも付けられる。</summary>
+        public string[] Candidates { get; init; } = ["光"];
+        public int ConvertDelayMs { get; init; }
+        private int _next;
         public List<Key> Sent { get; } = [];
 
         public void TurnOnIme() { }
@@ -47,9 +52,14 @@ public class MeasurementTests
             var presenter = editor.GetVisualDescendants().OfType<TextPresenter>().Single();
             switch (key)
             {
-                case Key.Space: presenter.PreeditText = "光"; break;
+                case Key.Space:
+                    var candidate = Candidates[_next++ % Candidates.Length];
+                    DispatcherTimer.RunOnce(() => presenter.PreeditText = candidate,
+                        TimeSpan.FromMilliseconds(ConvertDelayMs));
+                    break;
                 case Key.Escape: (_typed, presenter.PreeditText) = ("", null); break;
                 case Key.Enter:
+                    _next = 0;
                     var text = presenter.PreeditText;
                     (_typed, presenter.PreeditText) = ("", null);
                     window.KeyTextInput(text!);
@@ -197,6 +207,22 @@ public class MeasurementTests
         Assert.Contains("別の窓", error);
         Assert.Equal([Key.Right], keyboard!.Sent);
         Assert.False(File.Exists(run.Log)); // 途中までの記録を、測定の結果として残さない
+    }
+
+    [AvaloniaFact]
+    public async Task 変換の候補が遅れて届いても_光を通り過ぎずに確定し_出なければ候補を知らせる()
+    {
+        using var run = new Run(photos: 2);
+        Assert.Null(await run.GoAsync([new("open"), new("B04", RepeatMs: 20, InputKind: "committed")],
+            window => new FakeKeyboard(window) { Candidates = ["ひかり", "光", "ヒカリ"], ConvertDelayMs = 60 }));
+        Assert.Equal(20, run.Rows.Count(r => r[Status] == "ok"));
+        File.Delete(run.Log);
+
+        var error = await run.GoAsync([new("open"), new("B04", RepeatMs: 5, InputKind: "committed")],
+            window => new FakeKeyboard(window) { Candidates = ["輝", "ヒカリ"] });
+        Assert.Contains("1 回目、変換の前は「ひかり」", error);
+        Assert.Contains("「輝」「ヒカリ」", error);
+        Assert.False(File.Exists(run.Log));
     }
 
     [Fact]
