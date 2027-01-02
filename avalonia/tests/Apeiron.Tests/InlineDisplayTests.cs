@@ -28,8 +28,9 @@ public class InlineDisplayTests
         public TestArea Area { get; } = TestArea.ForK();
         public MainWindow Window { get; } = new();
 
-        public Screen(string note, string? content = null)
+        public Screen(string note, string? content = null, (string Note, string Content)? other = null)
         {
+            if (other is var (name, text)) File.WriteAllText(PathOf(name), text);
             if (content is not null) File.WriteAllText(PathOf(note), content);
             Window.OpenWorkspace(Area.WorkspaceFolder);
             _ = Window.ShowScreenAsync(photos: false);
@@ -285,6 +286,48 @@ public class InlineDisplayTests
         Assert.False(screen.Window.Session!.IsDirty);
         Assert.False(screen.Editor.CanUndo); // 前のノートの内容には戻らない
         Assert.Equal(edited, File.ReadAllText(screen.PathOf("k01-live-preview.md")));
+    }
+
+    [AvaloniaTheory]
+    [InlineData("A\n", "AB\n", false)]
+    [InlineData("A\n", "A\n", true)]
+    [InlineData("", "", false)]
+    [InlineData("", "", true)]
+    public void 同じ本文の別のノートに_試作の編集欄でも履歴を引き継がない(string first, string second, bool undone)
+    {
+        using var screen = new Screen("k01-live-preview.md", first, ("k03-images.md", second));
+        screen.Editor.TextArea.Focus();
+        screen.Editor.CaretOffset = first.TrimEnd('\n').Length;
+        screen.Type("B");
+        if (undone) screen.Press(PhysicalKey.Z, RawInputModifiers.Control);
+        else if (second == "") screen.Press(PhysicalKey.Backspace);
+        screen.Window.Save();
+        Assert.Equal(second, File.ReadAllText(screen.PathOf("k01-live-preview.md")));
+
+        screen.Select("k03-images.md");
+        screen.Editor.TextArea.Focus();
+        screen.Press(undone ? PhysicalKey.Y : PhysicalKey.Z, RawInputModifiers.Control);
+        var dirty = screen.Window.Session!.IsDirty;
+        screen.Window.Save();
+        Assert.Equal(second, File.ReadAllText(screen.PathOf("k03-images.md")));
+        Assert.False(dirty);
+        Assert.False(screen.Editor.CanUndo);
+        Assert.False(screen.Editor.CanRedo);
+    }
+
+    [AvaloniaFact]
+    public void 同じノートを保存した後は_試作の編集欄でも取り消しとやり直しができる()
+    {
+        using var screen = new Screen("k01-live-preview.md");
+        var original = screen.Editor.Text;
+        screen.PlaceCaretAfter(Before);
+        screen.Type("B");
+        screen.Window.Save();
+        var saved = screen.Editor.Text;
+        screen.Press(PhysicalKey.Z, RawInputModifiers.Control);
+        Assert.Equal(original, screen.Editor.Text);
+        screen.Press(PhysicalKey.Y, RawInputModifiers.Control);
+        Assert.Equal(saved, screen.Editor.Text);
     }
 
     /// <summary>
