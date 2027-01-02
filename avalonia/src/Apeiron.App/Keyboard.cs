@@ -16,15 +16,21 @@ internal interface IKeyboard
 
     /// <summary>日本語入力をひらがなにする。画面のスレッドから呼ぶ。</summary>
     void TurnOnIme();
+
+    /// <summary>日本語入力を、最初に TurnOnIme を呼ぶ前の状態に戻す。画面のスレッドから呼ぶ。</summary>
+    void RestoreIme();
 }
 
 /// <summary>Windows に打鍵として渡す。IME とアプリには、実際のキーボードと同じ経路で届く。</summary>
 internal sealed class WindowsKeyboard(Window window) : IKeyboard
 {
     private const uint KeyUp = 0x0002, ExtendedKey = 0x0001;
-    private const uint Hiragana = 0x0001 | 0x0008 | 0x0010; // NATIVE・FULLSHAPE・ROMAN
+    private const uint Native = 0x0001, Katakana = 0x0002, FullShape = 0x0008, Roman = 0x0010;
+    private const uint PhrasePredict = 0x0008;
 
     private readonly nint _window = window.TryGetPlatformHandle()!.Handle;
+
+    private (bool Open, uint Conversion, uint Sentence)? _before;
 
     public bool IsReady => GetForegroundWindow() == _window;
 
@@ -53,10 +59,33 @@ internal sealed class WindowsKeyboard(Window window) : IKeyboard
     {
         var context = ImmGetContext(_window);
         if (context == 0) return;
+        if (ImmGetConversionStatus(context, out var conversion, out var sentence))
+            _before ??= (ImmGetOpenStatus(context), conversion, sentence);
         ImmSetOpenStatus(context, true);
-        ImmSetConversionStatus(context, Hiragana, 0);
+        // オンにした後の状態から、足りない所だけを変える
+        if (ImmGetConversionStatus(context, out conversion, out sentence)
+            && Hiragana(conversion, sentence) is var wanted && wanted != (conversion, sentence))
+            ImmSetConversionStatus(context, wanted.Conversion, wanted.Sentence);
         ImmReleaseContext(_window, context);
     }
+
+    public void RestoreIme()
+    {
+        if (_before is not { } before) return;
+        var context = ImmGetContext(_window);
+        if (context == 0) return;
+        ImmSetConversionStatus(context, before.Conversion, Hiragana(before.Conversion, before.Sentence).Sentence);
+        ImmSetOpenStatus(context, before.Open);
+        ImmReleaseContext(_window, context);
+        _before = null;
+    }
+
+    /// <summary>
+    /// ひらがな・ローマ字にした入力の方式と、変換の方式。変換の方式は作者の設定のまま変えない。
+    /// ただし 0（無変換）ではスペースで変換できないので、標準に戻す。以前の配布物が誤って 0 にしていた。
+    /// </summary>
+    internal static (uint Conversion, uint Sentence) Hiragana(uint conversion, uint sentence) =>
+        ((conversion | Native | FullShape | Roman) & ~Katakana, sentence == 0 ? PhrasePredict : sentence);
 
     // 64 ビットの INPUT 構造体のうち、キー入力で使う部分。全体の大きさは 40 バイト
     [StructLayout(LayoutKind.Explicit, Size = 40)]
@@ -82,6 +111,12 @@ internal sealed class WindowsKeyboard(Window window) : IKeyboard
 
     [DllImport("imm32.dll")]
     private static extern bool ImmSetOpenStatus(nint context, bool open);
+
+    [DllImport("imm32.dll")]
+    private static extern bool ImmGetOpenStatus(nint context);
+
+    [DllImport("imm32.dll")]
+    private static extern bool ImmGetConversionStatus(nint context, out uint conversion, out uint sentence);
 
     [DllImport("imm32.dll")]
     private static extern bool ImmSetConversionStatus(nint context, uint conversion, uint sentence);

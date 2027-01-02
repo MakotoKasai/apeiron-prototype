@@ -75,6 +75,7 @@ internal sealed class Measurement
         public double? Started, Ended;
         public bool Requested; // 描画の完了を待ち始めた
         public bool Failed;
+        public string Seen = ""; // B04 で、次の打鍵までに出た変換中の文字
         public string Status => Failed ? "failed" : Ended is null ? "undrawn" : "ok";
     }
 
@@ -391,6 +392,7 @@ internal sealed class Measurement
         {
             await stop.CancelAsync();
             await loading;
+            _keyboard.RestoreIme();
             _window.OpenForTyping(); // 打った文を捨て、保存済みの内容に戻す
         }
         if (step.Loading) _result[$"background_loads_{step.InputKind}"] = loads;
@@ -404,6 +406,7 @@ internal sealed class Measurement
         void Changed(object? sender, AvaloniaPropertyChangedEventArgs e)
         {
             if (e.Property != TextPresenter.PreeditTextProperty || preedit() is not { Length: > 0 } text) return;
+            trials[Math.Max(0, Volatile.Read(ref sent))].Seen = text;
             var at = Array.IndexOf(Composed, text);
             // 送っていない内容が出たら、IME が別の読み方をしている
             if (at < 0 || at > Volatile.Read(ref sent)) trials[Math.Max(0, Volatile.Read(ref sent))].Failed = true;
@@ -418,6 +421,10 @@ internal sealed class Measurement
         });
         await WaitAsync(() => trials[^1].Status != "undrawn", 5, null);
         presenter.PropertyChanged -= Changed;
+        // 試し（measure.py の check）で、どこが違ったかを画面に出すためのもの。計測ログには入れない
+        if (trials.Any(t => t.Status != "ok"))
+            _result["typing_problem"] = string.Concat(trials.Index().Where(t => t.Item.Status != "ok").Select(
+                t => $"{t.Index + 1} 打目 {t.Item.Status}「{t.Item.Seen}」"));
         await PressAsync(Key.Enter);
         // 変換中の表示が消えてから、確定した文字が入ることがある。両方を待ってから捨てる
         await WaitAsync(() => preedit() == "" && _window.Editor.Text != "", 5, "変換を終えられません");

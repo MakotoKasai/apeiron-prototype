@@ -32,7 +32,9 @@ public class MeasurementTests
         private int _next;
         public List<Key> Sent { get; } = [];
 
-        public void TurnOnIme() { }
+        public void TurnOnIme() => ImeTurned = true;
+        public void RestoreIme() => ImeTurned = false;
+        public bool ImeTurned { get; private set; }
 
         public void Send(Key key, bool down)
         {
@@ -218,12 +220,24 @@ public class MeasurementTests
         Assert.Equal(20, run.Rows.Count(r => r[Status] == "ok"));
         File.Delete(run.Log);
 
+        FakeKeyboard? keyboard = null;
         var error = await run.GoAsync([new("open"), new("B04", RepeatMs: 5, InputKind: "committed")],
-            window => new FakeKeyboard(window) { Candidates = ["輝", "ヒカリ"] });
+            window => keyboard = new FakeKeyboard(window) { Candidates = ["輝", "ヒカリ"] });
         Assert.Contains("1 回目、変換の前は「ひかり」", error);
         Assert.Contains("「輝」「ヒカリ」", error);
+        Assert.False(keyboard!.ImeTurned); // 止まっても、日本語入力を元に戻す
         Assert.False(File.Exists(run.Log));
     }
+
+    [Theory]
+    [InlineData(0x19, 0x08, 0x19, 0x08)] // ひらがな・ローマ字なら何も変えない
+    [InlineData(0x19, 0x01, 0x19, 0x01)] // 変換の方式は、作者の設定のまま
+    [InlineData(0x00, 0x08, 0x19, 0x08)] // 半角英数から
+    [InlineData(0x1B, 0x08, 0x19, 0x08)] // カタカナから
+    [InlineData(0x19, 0x00, 0x19, 0x08)] // 無変換では、スペースで変換できない
+    public void 日本語入力をひらがなにするとき_変換の方式を無変換にしない(
+        uint conversion, uint sentence, uint expected, uint expectedSentence) =>
+        Assert.Equal((expected, expectedSentence), WindowsKeyboard.Hiragana(conversion, sentence));
 
     [Fact]
     public void 架空の10万件で_4語の件数とIDの集合が期待値と一致する()

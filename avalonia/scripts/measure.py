@@ -94,6 +94,8 @@ def launch(package: Package, args: argparse.Namespace, out: Path, conditions: di
     summary.unlink()
     if result["error"] or code:
         raise MeasureError(result["error"] or f"アプリがコード {code} で終わりました")
+    if problem := result.pop("typing_problem", ""):
+        print(f"  変換中に記録できなかった打鍵: {problem}")
     if result.get("search_correct") is False:
         print("  注意: 10 万件の検索で、件数か中身が期待値と違います")
     if result.get("view", args.view) != args.view:
@@ -200,7 +202,7 @@ def cmd_check(package: Package, args: argparse.Namespace) -> None:
             good = sum(row["status"] == "ok" for row in rows)
             print(f"{name}: {len(rows)} 回のうち {good} 回を記録できました", flush=True)
             if good != len(rows):
-                problems.append(f"{name}に、記録できない回がありました")
+                problems.append(f"{name}に、記録できない回がありました（上の表示も知らせてください）")
         except MeasureError as error:
             print(f"{name}: 止まりました", flush=True)
             problems.append(str(error))
