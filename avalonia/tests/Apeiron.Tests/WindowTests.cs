@@ -31,7 +31,7 @@ public class WindowTests
         public List<string> Notices { get; } = [];
         public bool Closed { get; private set; }
 
-        public Screen(Action<SavePoint>? at = null)
+        public Screen(Action<SavePoint>? at = null, Action<TestArea>? prepare = null)
         {
             Window = new MainWindow
             {
@@ -40,6 +40,7 @@ public class WindowTests
                 Notify = message => { Notices.Add(message); return Task.CompletedTask; },
             };
             Window.Closed += (_, _) => Closed = true;
+            prepare?.Invoke(Area);
             Window.OpenWorkspace(Area.WorkspaceFolder);
             _ = Window.ShowScreenAsync(photos: false);
             Window.Show();
@@ -75,6 +76,75 @@ public class WindowTests
             Settle();
             Area.Dispose();
         }
+    }
+
+    /// <summary>本文が同じ 2 件の間で、取り消しもやり直しも、もう一方の履歴を使わない。</summary>
+    [AvaloniaTheory]
+    [InlineData("A\n", "AB\n", false)]
+    [InlineData("A\n", "A\n", true)]
+    [InlineData("", "", false)]
+    [InlineData("", "", true)]
+    public void 同じ本文の別のノートに_取り消しとやり直しの履歴を引き継がない(
+        string first, string second, bool undone)
+    {
+        using var screen = new Screen(prepare: area =>
+        {
+            File.WriteAllText(Path.Combine(area.WorkspaceFolder, "notes", "x1.md"), first);
+            File.WriteAllText(Path.Combine(area.WorkspaceFolder, "notes", "x2.md"), second);
+        });
+        string Saved(string name) => File.ReadAllText(Path.Combine(screen.Area.WorkspaceFolder, "notes", name));
+        void Press(PhysicalKey key)
+        {
+            screen.Window.KeyPressQwerty(key, RawInputModifiers.Control);
+            screen.Window.KeyReleaseQwerty(key, RawInputModifiers.Control);
+            Screen.Settle();
+        }
+
+        screen.Select("ノート", "x1.md");
+        screen.Editor.Focus();
+        screen.Editor.CaretIndex = first.TrimEnd('\n').Length;
+        screen.Window.KeyTextInput("B");
+        Screen.Settle();
+        if (undone) Press(PhysicalKey.Z); // やり直しの履歴が残る
+        else if (second == "") // 消して空に戻す。取り消しの履歴が残る
+        {
+            screen.Window.KeyPressQwerty(PhysicalKey.Backspace, RawInputModifiers.None);
+            screen.Window.KeyReleaseQwerty(PhysicalKey.Backspace, RawInputModifiers.None);
+            Screen.Settle();
+        }
+        screen.Window.Save();
+        Assert.Equal(second, Saved("x1.md"));
+
+        screen.Select("ノート", "x2.md");
+        screen.Editor.Focus();
+        Press(undone ? PhysicalKey.Y : PhysicalKey.Z);
+        var dirty = screen.Window.Session!.IsDirty;
+        screen.Window.Save();
+        Assert.Equal(second, Saved("x2.md"));
+        Assert.False(dirty);
+        Assert.False(screen.Editor.CanUndo);
+        Assert.False(screen.Editor.CanRedo);
+        Assert.Equal(second, Saved("x1.md"));
+    }
+
+    [AvaloniaFact]
+    public void 同じノートを保存した後は_取り消しとやり直しができる()
+    {
+        using var screen = new Screen();
+        screen.Select("ノート", "sample.md");
+        var original = screen.Editor.Text!;
+        screen.Editor.Focus();
+        screen.Editor.CaretIndex = original.Length - 1; // 末尾の改行の前
+        screen.Window.KeyTextInput("B");
+        Screen.Settle();
+        screen.Window.Save();
+        var saved = screen.Editor.Text!;
+        Assert.NotEqual(original, saved);
+        for (var i = 0; i < 3 && screen.Editor.Text != original; i++) screen.Editor.Undo();
+        Assert.Equal(original, screen.Editor.Text);
+        Assert.True(screen.Editor.CanRedo);
+        for (var i = 0; i < 3 && screen.Editor.Text != saved; i++) screen.Editor.Redo();
+        Assert.Equal(saved, screen.Editor.Text);
     }
 
     [AvaloniaFact]

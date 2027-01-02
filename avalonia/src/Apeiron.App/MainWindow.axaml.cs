@@ -319,6 +319,9 @@ public partial class MainWindow : Window
             }
         }
         SetEditorText(Session?.Text ?? "");
+        // 本文が同じだと編集欄は置き換わらず、前の原稿の履歴が残る。無効にすると、取り消しもやり直しも消える
+        Editor.IsUndoEnabled = false;
+        Editor.IsUndoEnabled = true;
         Editor.IsReadOnly = Session is null;
         Editor.PlaceholderText = entry.Record is null ? "この写真にはメモがありません" : null;
         EditorLabel.Text = entry.Record switch
