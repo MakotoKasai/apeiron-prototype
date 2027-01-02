@@ -40,6 +40,28 @@ jobs:
           python shared/test-data/testdata.py clean
           python shared/test-data/testdata.py clean --yes
           if (Test-Path work) { throw "work が残っています" }
+      - name: K01〜K05 の手順を 2 回実行する
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          $tool = "shared/test-data/testdata.py"
+          foreach ($i in 1..2) {
+            python $tool k-prepare
+            foreach ($candidate in "avalonia", "tauri") {
+              # 保存後の原稿を作り、照合してから 1 操作で戻す
+              $note = "work-k/$candidate/workspace/notes/k04-long.md"
+              python -c "import sys; p = sys.argv[1]; d = open(p, 'rb').read(); open(p, 'wb').write('光が窓に落ちる'.encode() + d)" $note
+              python $tool k-verify --candidate $candidate --state k04-long-head
+              python $tool k-reset --candidate $candidate --manuscript long
+            }
+            python $tool k-verify
+            python $tool k-clean
+            python $tool k-clean --yes
+            if (Test-Path work-k) { throw "work-k が残っています" }
+          }
+          $sample = "benchmarks/k04/sample"
+          python benchmarks/k04_summarize.py "$sample/trials-initial-synthetic.csv" "$sample/trials-retest-synthetic.csv" --plan "$sample/plan-synthetic.csv"
+          python benchmarks/k04_sample.py
       - name: 生成と試験で Git の対象が変わらないことを確かめる
         run: |
           $changes = git status --porcelain

@@ -10,11 +10,11 @@ apeiron の技術候補を比較するための試作と検証
 | --- | --- |
 | [shared/schema.md](shared/schema.md) | 試作用の ID、ファイルの形式、画像の配置 |
 | [shared/test-data/](shared/test-data/README.md) | 架空の写真・メモ・ノートと、検索用 10 万件の生成 |
-| [shared/scenarios/](shared/scenarios/README.md) | 22 件の共通シナリオ |
+| [shared/scenarios/](shared/scenarios/README.md) | 22 件の共通シナリオと、知的生産環境の 5 件（K01〜K05） |
 | [benchmarks/](benchmarks/README.md) | 計測ログの形式、集計、架空のログ |
-| docs/ | [実機測定票](docs/measurement-sheet.md)、[日本語入力の確認票](docs/ime-check.md)、[通信の確認手順](docs/network-check.md)、[共通ツール](docs/tools.md)、報告（[Avalonia](docs/reports/avalonia.md)・[Tauri](docs/reports/tauri.md)） |
+| docs/ | [実機測定票](docs/measurement-sheet.md)、[日本語入力の確認票](docs/ime-check.md)、[通信の確認手順](docs/network-check.md)、[K01〜K05 の確認票](docs/k-check.md)、[共通ツール](docs/tools.md)、報告（[Avalonia](docs/reports/avalonia.md)・[Tauri](docs/reports/tauri.md)） |
 
-設計は [apeiron-concept の fd1604b](https://github.com/MakotoKasai/apeiron-concept/tree/fd1604b74c442acfd5b82618ffabee1fb1e64f9f) を基準にしています。
+設計は [apeiron-concept の fd1604b](https://github.com/MakotoKasai/apeiron-concept/tree/fd1604b74c442acfd5b82618ffabee1fb1e64f9f) を基準にしています。K01〜K05 の部分だけは [a2790ab](https://github.com/MakotoKasai/apeiron-concept/tree/a2790ab11745d94dd5dcb96642d090b90b005932) が基準です。
 
 ## 必要なもの
 
@@ -62,7 +62,7 @@ py benchmarks/summarize.py benchmarks/sample/trials-synthetic.csv --plan benchma
 - 3 で、すべての行が `PASS` になる
 - 4 で、[集計例](benchmarks/sample/summary-synthetic.csv)と同じ内容が表示される。架空のログにはわざと欠落を入れてあるため、「注意」も表示される
 
-自動試験は次の 2 つです。どちらも最後に `OK` と出れば成功です。Windows でリンクを作る権限がない場合は、リンクを使う 6 件だけが理由付きで省略され、`OK (skipped=6)` と出ます。
+自動試験は次の 2 つです。どちらも最後に `OK` と出れば成功です。Windows でリンクを作る権限がない場合は、リンクを使う 7 件だけが理由付きで省略され、`OK (skipped=7)` と出ます。
 
 ~~~powershell
 py -m unittest discover -s shared/test-data/tests
@@ -103,6 +103,20 @@ py shared/test-data/testdata.py clean --yes
 - 確認だけのときも `--yes` を付けたときも、毎回点検します。
 - 見本のメモやノートを**同じ名前のまま**書き換えた内容は消えます。残したいものは先に移してください。
 
+## K01〜K05 の試験をする場合
+
+原稿は、通常の `work/` とは別の `work-k/` に作ります。上のコマンドは `work-k/` に触れません。
+
+~~~powershell
+py shared/test-data/testdata.py k-prepare
+py shared/test-data/testdata.py k-verify
+py benchmarks/k04_summarize.py benchmarks/k04/sample/trials-initial-synthetic.csv benchmarks/k04/sample/trials-retest-synthetic.csv --plan benchmarks/k04/sample/plan-synthetic.csv
+py shared/test-data/testdata.py k-clean
+py shared/test-data/testdata.py k-clean --yes
+~~~
+
+操作、K04 の原稿を試行ごとに戻す方法、止まったときのやり直し方は[共通シナリオ](shared/scenarios/knowledge-work.md)にあります。
+
 ## 実機測定用の RAW を使う場合
 
 候補の配布物ができてから使います。写真は元の場所ではなく、**測定用にコピーしたフォルダ**を指定します。
@@ -115,7 +129,7 @@ py shared/test-data/testdata.py prepare --out D:\apeiron-test --photos D:\apeiro
 
 ## 公開しないもの
 
-実際の写真、RAW、撮影メモ、ノート、録画、個人のパスは、コミット、Issue、PR、ログに入れません。`work/`、`local/`、主なカメラの RAW（ARW・DNG・NEF・CR3 など）と動画の拡張子は Git の対象外にしてあります。一覧にない形式もあるので、コミットの前に差分を確かめてください。
+実際の写真、RAW、撮影メモ、ノート、録画、個人のパスは、コミット、Issue、PR、ログに入れません。`work/`、`work-k/`、`local/`、主なカメラの RAW（ARW・DNG・NEF・CR3 など）と動画の拡張子は Git の対象外にしてあります。一覧にない形式もあるので、コミットの前に差分を確かめてください。
 
 ## ライセンス
 
