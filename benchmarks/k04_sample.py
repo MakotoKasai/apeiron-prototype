@@ -69,6 +69,8 @@ def build_all() -> dict[str, str]:
 
 
 if __name__ == "__main__":
+    if not sys.stdout.isatty():  # Windows で出力をつなぎ替えても、日本語を書けるようにする
+        sys.stdout.reconfigure(encoding="utf-8")
     SAMPLE.mkdir(parents=True, exist_ok=True)
     for name, text in build_all().items():
         (SAMPLE / name).write_text(text, encoding="utf-8", newline="\n")
