@@ -14,6 +14,7 @@ import area
 import search_db
 
 DEFAULT_OUT = Path(__file__).resolve().parents[2] / "work"
+K_OUT = DEFAULT_OUT.with_name("work-k")  # K01〜K05 専用。通常の試験領域とは分ける
 
 
 def _candidates(value: str) -> tuple[str, ...]:
@@ -21,7 +22,15 @@ def _candidates(value: str) -> tuple[str, ...]:
 
 
 def cmd_prepare(args: argparse.Namespace) -> int:
-    report = area.prepare(args.out, _candidates(args.candidate), args.photos)
+    return _show_prepared(area.prepare(args.out, _candidates(args.candidate), args.photos), "")
+
+
+def cmd_k_prepare(args: argparse.Namespace) -> int:
+    import k_area  # K のコマンドだけで読み込み、通常のコマンドには影響させない
+    return _show_prepared(k_area.prepare(args.out, _candidates(args.candidate)), "k-")
+
+
+def _show_prepared(report: dict[str, dict[str, list[str]]], prefix: str) -> int:
     for candidate, result in report.items():
         if result["created"]:
             print(f"{candidate}: 新しく作成 {len(result['created'])} 件、"
@@ -33,7 +42,8 @@ def cmd_prepare(args: argparse.Namespace) -> int:
             for name in result[key]:
                 print(f"  {label}: {name}")
         if result["changed"] or result["missing"]:
-            print("  最初の状態に戻すには、clean で片付けてから prepare を実行してください。")
+            print(f"  最初の状態に戻すには、{prefix}clean で片付けてから "
+                  f"{prefix}prepare を実行してください。")
     return 0
 
 
@@ -83,10 +93,42 @@ def cmd_verify(args: argparse.Namespace) -> int:
 
 
 def cmd_clean(args: argparse.Namespace) -> int:
-    names = area.clean(args.out, args.yes)
+    return _show_cleaned(area.clean(args.out, args.yes), args.yes)
+
+
+def cmd_k_verify(args: argparse.Namespace) -> int:
+    import k_area
+    failed = 0
+    for candidate in _candidates(args.candidate):
+        print(f"{candidate}（状態: {'・'.join(args.state) or '生成時'}）")
+        results, extra = k_area.verify(args.out, candidate, args.state)
+        for name, ok, detail in results:
+            failed += not ok
+            print(f"  {'PASS' if ok else 'FAIL'} {name}: {detail}")
+        for name in extra:
+            print(f"  注意 想定外のファイルが残っています: {name}")
+    return 1 if failed else 0
+
+
+def cmd_k_reset(args: argparse.Namespace) -> int:
+    import k_area
+    result = k_area.reset(args.out, args.candidate, args.manuscript, args.keep)
+    print(f"{args.candidate} の k04-{args.manuscript}.md: {result}")
+    return 0
+
+
+def cmd_k_clean(args: argparse.Namespace) -> int:
+    import k_area
+    names = k_area.clean(args.out, False)  # 先に点検だけを行う。問題があればここで止まる
+    for name in k_area.changed_files(args.out) if names else ():
+        print(f"注意 生成時から変わっています: {name}")
+    return _show_cleaned(k_area.clean(args.out, True) if args.yes else names, args.yes)
+
+
+def _show_cleaned(names: list[str], executed: bool) -> int:
     if not names:
         print("片付けるものはありません")
-    elif args.yes:
+    elif executed:
         print("試験領域を片付けました")
     else:
         print(f"次の {len(names)} 件を削除します。まだ何も消していません。"
@@ -103,10 +145,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="apeiron 試作用の架空データ")
     commands = parser.add_subparsers(dest="command", required=True)
 
-    def add(name: str, handler, text: str, candidate: bool = True) -> argparse.ArgumentParser:
+    def add(name: str, handler, text: str, candidate: bool = True,
+            out: Path = DEFAULT_OUT) -> argparse.ArgumentParser:
         command = commands.add_parser(name, help=text, description=text)
-        command.add_argument("--out", type=Path, default=DEFAULT_OUT,
-                             help="試験領域の場所（既定はリポジトリ内の work）")
+        command.add_argument("--out", type=Path, default=out,
+                             help=f"試験領域の場所（既定はリポジトリ内の {out.name}）")
         if candidate:
             command.add_argument("--candidate", choices=(*area.CANDIDATES, "both"),
                                  default="both")
@@ -124,6 +167,19 @@ def main(argv: list[str] | None = None) -> int:
     ids.add_argument("--term", required=True)
     ids.add_argument("--file", type=Path, required=True)
     ids.set_defaults(handler=cmd_check_ids)
+
+    add("k-prepare", cmd_k_prepare, "K01〜K05 専用の試験データを用意する", out=K_OUT)
+    add("k-verify", cmd_k_verify, "K01〜K05 の原稿を照合する", out=K_OUT).add_argument(
+        "--state", action="append", default=[], metavar="状態",
+        help="操作後の状態の名前（例 k04-short-head）。別の原稿なら繰り返し指定できる")
+    reset = add("k-reset", cmd_k_reset, "K04 の作業用原稿 1 つだけを最初の内容に戻す",
+                candidate=False, out=K_OUT)
+    reset.add_argument("--candidate", choices=area.CANDIDATES, required=True)
+    reset.add_argument("--manuscript", choices=("short", "long"), required=True)
+    reset.add_argument("--keep", type=Path, metavar="新しいファイル",
+                       help="初期化の前に、今の内容を試験領域の外へ残す")
+    add("k-clean", cmd_k_clean, "K01〜K05 専用の試験領域を片付ける", candidate=False,
+        out=K_OUT).add_argument("--yes", action="store_true", help="実際に削除する")
 
     args = parser.parse_args(argv)
     try:
