@@ -53,15 +53,16 @@ py measure\measure.py reset
 3. Windows に入ったら、前回と同じように PowerShell を開き直して、測る命令を入れる。ほかのアプリは開かない。写真のフォルダの場所は書き換える
 
 ~~~powershell
-py measure\measure.py extra --drive ssd --photos "C:\ここに SSD の写真のフォルダ"
+py measure\measure.py extra --drive ssd --photos "C:\ここに SSD の写真のフォルダ" --view 1280x806
 ~~~
 
 HDD の回は、次の命令にします。
 
 ~~~powershell
-py measure\measure.py extra --drive hdd --photos "D:\ここに HDD の写真のフォルダ"
+py measure\measure.py extra --drive hdd --photos "D:\ここに HDD の写真のフォルダ" --view 1280x806
 ~~~
 
+- `--view 1280x806` は、写真を表示する領域を前回の実際の大きさにそろえる指定です。「1280x806 にならず」という注意が出たら、その文を知らせてください。
 - 測り終えると「追加 1 回目を記録しました（SSD 1/3、HDD 0/3）」のように出ます。SSD と HDD が両方 3/3 になれば終わりです。**この表示が出なかった回は、記録されていません。**
 - **始まったら、表示が出るまでキーボードとマウスに触らないでください。** 今回は日本語入力の測定はありません。
 - 止まったときは、表示された文を知らせてください。その回は、1 からやり直せます。
