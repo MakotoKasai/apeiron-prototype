@@ -73,13 +73,10 @@ internal static class NotePreview
     }
 
     /// <summary>読み終えた画像か、表示しない理由。</summary>
-    private sealed record LoadedImage(DecodedPhoto? Photo, string? Refusal);
+    internal sealed record LoadedImage(DecodedPhoto? Photo, string? Refusal);
 
     /// <summary>許可した画像なら画像を、そうでなければ表示しない理由を出す部品。</summary>
-    internal static Control Picture(PreviewImages images, string noteFolder, string url, string label) =>
-        Picture(Load(images, noteFolder, url), label);
-
-    private static Control Picture(LoadedImage found, string label) => found.Photo is not var (bitmap, degrees)
+    internal static Control Picture(LoadedImage found, string label) => found.Photo is not var (bitmap, degrees)
         ? new SelectableTextBlock
         {
             Text = $"［画像を表示しません：{label}］{found.Refusal}", TextWrapping = TextWrapping.Wrap,
@@ -96,7 +93,7 @@ internal static class NotePreview
             },
         };
 
-    private static LoadedImage Load(PreviewImages images, string noteFolder, string url)
+    internal static LoadedImage Load(PreviewImages images, string noteFolder, string url)
     {
         var (data, refusal) = images.Load(noteFolder, url);
         if (data is null) return new LoadedImage(null, refusal);

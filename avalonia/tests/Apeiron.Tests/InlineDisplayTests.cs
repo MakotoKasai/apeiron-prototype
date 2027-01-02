@@ -195,6 +195,31 @@ public class InlineDisplayTests
     }
 
     [AvaloniaFact]
+    public void 画像の説明だけを変えると_読み直さずに案内と名前を新しくする()
+    {
+        using var screen = new Screen("k03-images.md", "![old](../previews/missing.jpg)\n");
+        string Refusal() => Assert.Single(screen.View.GetVisualDescendants().OfType<TextBlock>(),
+            t => t.Text?.StartsWith("［画像を表示しません", StringComparison.Ordinal) == true).Text!;
+        Assert.StartsWith("［画像を表示しません：old］", Refusal());
+        // ここで画像を置いても出てこなければ、読み直していない
+        var previews = Path.Combine(screen.Area.WorkspaceFolder, "previews");
+        File.Copy(Path.Combine(previews, "sample.jpg"), Path.Combine(previews, "missing.jpg"));
+        screen.PlaceCaretAfter("![old");
+        screen.Type("2");
+        Assert.StartsWith("［画像を表示しません：old2］", Refusal());
+
+        screen.Window.Save();
+        File.WriteAllText(screen.PathOf("k01-live-preview.md"), "![前](../previews/sample.jpg)\n");
+        screen.Select("k01-live-preview.md");
+        var source = Assert.Single(screen.Images).Source;
+        screen.PlaceCaretAfter("![前");
+        screen.Type("後");
+        var image = Assert.Single(screen.Images);
+        Assert.Equal("画像：前後", Avalonia.Automation.AutomationProperties.GetName(image));
+        Assert.Same(source, image.Source);
+    }
+
+    [AvaloniaFact]
     public void 変換中の文字はカーソルの位置に見え_原文には入らない()
     {
         using var screen = new Screen("k01-live-preview.md");
@@ -350,7 +375,8 @@ public class InlineDisplayTests
                 times.Add(clock.Elapsed.TotalMilliseconds);
             }
             client.SetPreeditText(null, null);
-            return times.Order().ElementAt(4);
+            times.Sort();
+            return (times[3] + times[4]) / 2;
         }
         screen.PlaceCaretAfter("\n100");
         screen.Editor.ScrollToLine(199);

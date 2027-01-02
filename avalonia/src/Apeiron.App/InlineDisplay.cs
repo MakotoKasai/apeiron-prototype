@@ -36,7 +36,8 @@ internal sealed class InlineDisplay : DocumentColorizingTransformer
     private readonly Func<PreviewImages> _images;
     private readonly Border _picture = new() { HorizontalAlignment = HorizontalAlignment.Left };
     private List<Span> _spans = [];
-    private string? _shownUrl;
+    private string? _shownUrl, _shownLabel;
+    private NotePreview.LoadedImage? _loaded;
 
     private InlineDisplay(TextEditor editor, Func<PreviewImages> images)
     {
@@ -86,14 +87,16 @@ internal sealed class InlineDisplay : DocumentColorizingTransformer
         var before = _spans;
         _spans = Parse(_editor.Text);
         var image = _spans.Find(s => s.Kind == Kind.Image);
-        if (image is not null && image.Url != _shownUrl)
+        if (image is not null && (image.Url != _shownUrl || image.Label != _shownLabel))
         {
-            _shownUrl = image.Url;
-            _picture.Child = NotePreview.Picture(_images(), "notes", image.Url, image.Label);
+            // 説明だけが変わったときは、読み終えた画像を使い回す
+            if (_loaded is null || image.Url != _shownUrl) _loaded = NotePreview.Load(_images(), "notes", image.Url);
+            (_shownUrl, _shownLabel) = (image.Url, image.Label);
+            _picture.Child = NotePreview.Picture(_loaded, image.Label);
         }
         // 編集した行は部品が描き直す。ほかの行の見え方が変わりうるときだけ、全体を描き直す
-        if (!before.Select(s => (s.Kind, s.End - s.Start, s.Url)).SequenceEqual(
-                _spans.Select(s => (s.Kind, s.End - s.Start, s.Url))))
+        if (!before.Select(s => (s.Kind, s.End - s.Start, s.Url, s.Label)).SequenceEqual(
+                _spans.Select(s => (s.Kind, s.End - s.Start, s.Url, s.Label))))
             _editor.TextArea.TextView.Redraw();
     }
 
