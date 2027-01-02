@@ -184,6 +184,7 @@ class K04Test(unittest.TestCase):
         shutil.copyfile(REPOSITORY / "benchmarks/k04/plan.csv", here / "k04" / "plan.csv")
         self.tried: list[str] = []
         self.behave = lambda name: "ok"
+        self.returned: dict = {}
         for name, value in {"ROOT": self.root, "HERE": here, "launch": self.launch,
                             "os_name": lambda: "Windows 11 26H2"}.items():
             patch = mock.patch.object(measure, name, value)
@@ -218,7 +219,8 @@ class K04Test(unittest.TestCase):
                     conditions["os"], conditions["ime"], "100", "500", "before_send_input", "drawn", item["Kind"],
                     item["Position"], item["Trial"], item["Measurement"], "committed" if op == 41 else "composing",
                     op, "ok" if reason == "none" else "missing", reason, op if reason == "none" else ""])
-        return {"stopped": "止めました"} if stopped else {"saved": True, "scrolled_px": 0}
+        return {"stopped": "止めました"} if stopped else {
+            "saved": True, "opened": True, "reopened": True, "scrolled_px": 0} | self.returned
 
     def run_command(self, command: str) -> tuple[int, str]:
         ime = [] if command == "k04-summary" else ["--ime", "ATOK 36.0.5"]
@@ -266,6 +268,43 @@ class K04Test(unittest.TestCase):
         self.assertTrue(kept.read_text(encoding="utf-8").startswith("光が窓に落ちる" * 2))
         checks = self.summary("k04-checks")
         self.assertEqual(["False"], [r["verified"] for r in checks if r["verified"] != "True"])
+
+    def test_試しは_前からあるファイルとフォルダに触れない(self) -> None:
+        k04 = self.package.k04
+        kept = {k04 / name: name for name in (
+            "check.csv", "check.json", "check-working.csv", "check-notes.md", "check-folder/memo.md")}
+        for path, text in kept.items():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+        before = sorted(k04.rglob("*"))
+        for how, code in (("ok", 0), ("stopped", 1), ("lost", 1)):
+            with self.subTest(how):
+                self.behave = lambda name, how=how: how
+                self.assertEqual(code, self.run_command("k04-check")[0])
+                self.assertEqual(before, sorted(k04.rglob("*")))
+                for path, text in kept.items():
+                    self.assertEqual(text, path.read_text(encoding="utf-8"))
+
+    def test_試しは_開き直しの失敗と不一致と結果の欠落で止まる(self) -> None:
+        for key in ("saved", "opened", "reopened"):
+            for value in (False, None):
+                with self.subTest(key=key, value=value):
+                    self.returned = {key: value}
+                    code, text = self.run_command("k04-check")
+                    self.assertEqual(1, code, text)
+                    self.assertNotIn("準備はできています", text)
+
+    def test_本測定は_開き直しの結果を個別に残して知らせる(self) -> None:
+        self.returned = {"opened": False, "reopened": False}
+        with mock.patch.object(measure, "RUNS", 1):
+            code, text = self.run_command("k04")
+        self.assertEqual(0, code, text)
+        self.assertIn("保存した原稿を開き直せません", text)
+        self.assertIn("問題のあった試行があります", text)
+        # 集計は 18 試行の計画と比べるので、確認用の CSV だけを見る
+        rows = self.summary("k04-checks")
+        self.assertEqual({("True", "True", "False", "False")},
+                         {(r["saved"], r["verified"], r["opened"], r["reopened"]) for r in rows})
 
     def test_試しは記録を残さず_原稿を元に戻す(self) -> None:
         self.assertEqual(0, self.run_command("k04-check")[0])

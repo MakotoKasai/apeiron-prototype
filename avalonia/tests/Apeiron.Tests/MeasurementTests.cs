@@ -29,6 +29,9 @@ public class MeasurementTests
         /// <summary>スペースを押すたびに出る候補。届くまでの遅れも付けられる。</summary>
         public string[] Candidates { get; init; } = ["光"];
         public int ConvertDelayMs { get; init; }
+
+        /// <summary>1 打ごとに画面の処理を止める時間。遅い PC の代わり。</summary>
+        public int BusyMs { get; init; }
         private int _next;
         public List<Key> Sent { get; } = [];
         public Action? Sending { get; set; }
@@ -55,6 +58,7 @@ public class MeasurementTests
 
         private void Receive(Key key)
         {
+            Thread.Sleep(BusyMs);
             var editor = window.FindControl<TextBox>("Editor")!;
             if (!editor.IsFocused)
             {

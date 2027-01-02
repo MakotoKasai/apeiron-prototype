@@ -16,6 +16,7 @@ import re
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -408,9 +409,18 @@ def k04_trial(package: Package, args: argparse.Namespace, item: dict, measuremen
         package, "k-verify", "--state", f"k04-{item['Kind']}-{item['Position']}").returncode == 0
     out.with_suffix(".json").write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
     part.rename(out)
-    if result.get("saved") and not result["verified"]:
-        print("  注意: 保存した原稿が期待値と違います")
+    if not result.get("stopped"):
+        for problem in k04_problems(result):
+            print(f"  注意: {problem}")
     return result
+
+
+def k04_problems(result: dict) -> list[str]:
+    """保存と再読込の問題。アプリが結果を返さなかった項目も、問題なしとはみなさない。"""
+    checks = (("saved", "原稿を保存できていません"), ("verified", "保存した原稿が期待値と違います"),
+              ("opened", "保存した原稿を開き直せません"), ("reopened", "開き直した本文が期待値と違います"))
+    return [text if result.get(key) is False else f"{text}（結果の記録なし）"
+            for key, text in checks if result.get(key) is not True]
 
 
 def k04_gaps(log: Path) -> dict[str, int]:
@@ -427,18 +437,18 @@ def cmd_k04_check(package: Package, args: argparse.Namespace) -> None:
     """測る前の試し。短文の中央で 1 試行だけ動かす。記録は残さない。"""
     package.k04.mkdir(parents=True, exist_ok=True)
     item = next(i for i in k04_plan() if (i["Kind"], i["Position"]) == ("short", "middle"))
-    out = package.k04 / "check.csv"
-    try:
+    # 前からあるファイルに触れないよう、新しく作ったフォルダの中だけを使い、そこだけを片付ける
+    with tempfile.TemporaryDirectory(prefix="check-", dir=package.k04, ignore_cleanup_errors=True) as folder:
+        out = Path(folder) / "trial.csv"
         result = k04_trial(package, args, item, "initial", out)
         gaps = k04_gaps(out)
-    finally:
-        for file in package.k04.glob("check*"):
-            file.unlink()
     k04_reset(package, item["Kind"])
     print(f"左右キー: {result.get('clause', '未確認')}、Esc: {result.get('escape_presses', '未確認')} 回、"
           f"手での変換: {'あり' if result.get('converted_by_hand') else 'なし'}")
-    if result.get("stopped") or gaps or not result["verified"]:
-        raise MeasureError(result.get("stopped") or f"欠測 {gaps}、照合 {'一致' if result['verified'] else '不一致'}")
+    if result.get("stopped"):
+        raise MeasureError(result["stopped"])
+    if problems := ([f"欠測 {gaps}"] if gaps else []) + k04_problems(result):
+        raise MeasureError("、".join(problems))
     print("準備はできています")
 
 
@@ -446,6 +456,7 @@ def cmd_k04(package: Package, args: argparse.Namespace) -> None:
     """18 試行を測り、欠測した試行だけを 1 回測り直す。"""
     package.k04.mkdir(parents=True, exist_ok=True)
     plan = k04_plan()
+    troubled: list[str] = []
 
     def run(item: dict, measurement: str, label: str) -> None:
         out = k04_log(package, item, measurement)
@@ -460,6 +471,8 @@ def cmd_k04(package: Package, args: argparse.Namespace) -> None:
         if result.get("stopped"):
             # 同じ理由で残りの試行まで欠測にしないよう、ここで止めて知らせてもらう
             raise MeasureError(f"{name}: {result['stopped']}。この試行は欠測として残しました")
+        if k04_problems(result):
+            troubled.append(name)
         time.sleep(1)
 
     def started(item: dict, measurement: str) -> bool:
@@ -474,6 +487,8 @@ def cmd_k04(package: Package, args: argparse.Namespace) -> None:
         if (not first.exists() or k04_gaps(first)) and not started(item, "retest-1"):
             run(item, "retest-1", "測り直し")
     print("終わりました。PC を使って構いません")
+    if troubled:
+        print(f"注意: 保存か再読込に問題のあった試行があります（{'、'.join(troubled)}）。この表示も知らせてください")
 
 
 def cmd_k04_summary(package: Package, _: argparse.Namespace) -> None:
@@ -502,7 +517,7 @@ def cmd_k04_summary(package: Package, _: argparse.Namespace) -> None:
             raise MeasureError("集計できませんでした")
         print(f"→ {out.name}", flush=True)
     out = package.results / f"k04-checks-{stamp}.csv"
-    columns = ["verified", "scrolled_px", "clause", "escape_presses", "converted_by_hand"]
+    columns = ["saved", "verified", "opened", "reopened", "scrolled_px", "clause", "escape_presses", "converted_by_hand"]
     with out.open("x", encoding="utf-8", newline="") as file:
         writer = csv.writer(file, lineterminator="\n")
         writer.writerow(["manuscript", "position", "trial", "measurement", *columns, "stopped"])

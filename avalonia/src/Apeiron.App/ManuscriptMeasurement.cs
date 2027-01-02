@@ -130,8 +130,11 @@ internal sealed partial class Measurement
             // 違う結果でも保存し、共通の k-verify で確かめられるようにする
             if (_window.Save() is not { Status: Core.SaveStatus.Saved }) throw new MeasureException("原稿を保存できません");
             _result["saved"] = true;
-            _window.OpenNote(manuscript.File);
-            _result["reopened"] = editor.Text == expected;
+            BeforeReopen?.Invoke();
+            // 開き直せなければ直前の本文が残ることがあるので、本文だけでは判断しない
+            var opened = _window.OpenNote(manuscript.File);
+            _result["opened"] = opened;
+            _result["reopened"] = opened && editor.Text == expected;
         }
         finally
         {
@@ -171,6 +174,9 @@ internal sealed partial class Measurement
 
     /// <summary>手で変換してもらう時間。試験では短くする。</summary>
     internal double ConvertSeconds { get; init; } = 90;
+
+    /// <summary>保存した後、開き直す前に呼ぶ。試験で、開き直せない場合を作る。</summary>
+    internal Action? BeforeReopen { get; init; }
 
     private void WriteManuscript(MeasureStep step, ManuscriptStep manuscript, Trial[] trials, string? stopped)
     {

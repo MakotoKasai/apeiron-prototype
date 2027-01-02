@@ -17,8 +17,11 @@ public class ManuscriptTests
         public JsonElement Result { get; private set; }
         public string[][] Rows => File.ReadAllLines(Log).Skip(1).Select(l => l.Split(',')).ToArray();
 
+        /// <summary>失敗したときに、止まった理由と 1 打ごとの結果を出す。</summary>
+        public string Detail => $"{Result}\n{string.Join("\n", Rows.Select(r => string.Join(",", r[Stage..])))}";
+
         public async Task<string?> GoAsync(string kind, string position, int interval,
-            Func<MainWindow, MeasurementTests.FakeKeyboard> keyboard)
+            Func<MainWindow, MeasurementTests.FakeKeyboard> keyboard, Action<string>? afterSave = null, bool missing = false)
         {
             var input = JsonDocument.Parse(File.ReadAllText(Path.Combine(TestArea.Repository,
                 "shared/test-data/samples/k04-input.json"))).RootElement.GetProperty("manuscripts").EnumerateArray()
@@ -40,14 +43,23 @@ public class ManuscriptTests
                     ["os"] = "Linux 0", ["ime"] = "Fake IME 1",
                 },
             };
-            var window = new MainWindow();
+            var note = Path.Combine(Area.WorkspaceFolder, "notes", input.GetProperty("file").GetString()!);
+            // missing なら、保存の直後に一覧を読み直すときに、原稿が見つからない
+            var window = new MainWindow
+            {
+                SaveCheckpoint = point => { if (missing && point == Core.SavePoint.Replaced) File.Delete(note); },
+            };
             window.OpenWorkspace(Area.WorkspaceFolder);
             window.Show();
-            var run = new Measurement(window, job, keyboard(window)) { ConvertSeconds = 0.5 }.RunAsync();
+            var run = new Measurement(window, job, keyboard(window)) 
+            {
+                ConvertSeconds = 0.5,
+                BeforeReopen = () => afterSave?.Invoke(note),
+            }.RunAsync();
             var limit = Stopwatch.StartNew();
             while (!run.IsCompleted)
             {
-                Assert.True(limit.Elapsed.TotalSeconds < 60, "測定が終わらない");
+                Assert.True(limit.Elapsed.TotalSeconds < 120, "測定が終わらない");
                 AvaloniaHeadlessPlatform.ForceRenderTimerTick();
                 Dispatcher.UIThread.RunJobs();
                 await Task.Delay(2);
@@ -78,7 +90,8 @@ public class ManuscriptTests
         using var run = new Run();
         Assert.Null(await run.GoAsync(kind, position, 120,
             window => new(window) { Candidates = ["光が窓に落ちる"] }));
-        Assert.False(run.Result.TryGetProperty("stopped", out _));
+        Assert.False(run.Result.TryGetProperty("stopped", out _), run.Detail);
+        Assert.True(run.Result.GetProperty("opened").GetBoolean());
         Assert.True(run.Result.GetProperty("reopened").GetBoolean());
         Assert.Equal(1, run.Result.GetProperty("escape_presses").GetInt32());
         var rows = run.Rows;
@@ -86,8 +99,7 @@ public class ManuscriptTests
         Assert.Equal(40, rows.Count(r => r[Stage] == "composing"));
         Assert.All(rows, r => Assert.Equal(r[Status] == "ok", r[Response] != ""));
         // 画面のない環境の速さに左右されないよう、遅れのほかの欠測がないことを確かめる
-        Assert.All(rows, r => Assert.Contains(r[Reason], new[] { "none", "not_drawn" }));
-        Assert.Equal("ok", rows[^1][Status]);
+        Assert.True(rows.All(r => r[Reason] is "none" or "not_drawn") && rows[^1][Status] == "ok", run.Detail);
         Assert.DoesNotContain("光", File.ReadAllText(run.Log));
 
         var (code, output) = run.Area.Run("k-verify", "--candidate", "avalonia", "--state", $"k04-{kind}-{position}");
@@ -101,6 +113,34 @@ public class ManuscriptTests
         await summary.StandardOutput.ReadToEndAsync();
         await summary.WaitForExitAsync();
         Assert.True(summary.ExitCode == 0, await error);
+    }
+
+    [AvaloniaFact]
+    public async Task 画面の処理が打鍵より遅れても_最後の文字まで待ってから進む()
+    {
+        using var run = new Run();
+        Assert.Null(await run.GoAsync("short", "end", 10,
+            window => new(window) { Candidates = ["光が窓に落ちる"], BusyMs = 280 }));
+        Assert.False(run.Result.TryGetProperty("stopped", out _), run.Detail);
+        Assert.Equal(0, run.Area.Run("k-verify", "--candidate", "avalonia", "--state", "k04-short-end").Code);
+    }
+
+    [AvaloniaTheory]
+    [InlineData("消えた", false)]
+    [InlineData("変わった", true)]
+    [InlineData("一覧にない", false)]
+    public async Task 保存した後に開き直せないか中身が違えば_一致と記録しない(string what, bool opened)
+    {
+        using var run = new Run();
+        Assert.Null(await run.GoAsync("short", "middle", 10, window => new(window) { Candidates = ["光が窓に落ちる"] },
+            note =>
+            {
+                if (what == "消えた") File.Delete(note);
+                else if (what == "変わった") File.AppendAllText(note, "別の内容");
+            }, missing: what == "一覧にない"));
+        Assert.True(run.Result.GetProperty("saved").GetBoolean(), run.Detail);
+        Assert.Equal(opened, run.Result.GetProperty("opened").GetBoolean());
+        Assert.False(run.Result.GetProperty("reopened").GetBoolean());
     }
 
     [AvaloniaFact]

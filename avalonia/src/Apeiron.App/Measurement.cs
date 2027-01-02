@@ -449,6 +449,8 @@ internal sealed partial class Measurement
                 trials[i].Started = Now;
                 Volatile.Write(ref sent, i);
             });
+            // 画面の処理が打鍵より遅れていれば、最後の文字が届くまで待つ。時刻の記録には影響しない
+            await WaitAsync(() => preedit() == Composed[^1] || trials.Any(t => t.Failed), 30, null);
             await WaitAsync(() => trials[^1].Status != "undrawn", 5, null);
         }
         finally
