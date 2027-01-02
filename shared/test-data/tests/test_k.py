@@ -333,6 +333,30 @@ class KResetTest(KAreaCase):
         self.assertEqual(kept.read_bytes(), broken)
         self.assertEqual(path.read_bytes(), k_data.manuscript("short").encode())
 
+    def test_keep_refuses_every_test_area(self):
+        """退避先が、通常・K 用・独自の --out のどの試験領域の中でも止まる。"""
+        normal, other_k = self.root / "work", self.root / "独自の場所/k"
+        custom = self.root / "独自の場所/normal"
+        area.prepare(normal)
+        area.prepare(custom)
+        k_area.prepare(other_k)
+        notes = "avalonia/workspace/notes"
+        link = self.root / "link"
+        base.make_folder_link(self, normal / notes, link)
+        for state in ("k04-short-head", None):  # 期待値どおりの内容と、想定外の内容
+            path = self.out / SHORT
+            path.write_bytes(k_data.states()[state][1] if state else "想定外".encode())
+            for folder in (self.out, normal, normal / notes, normal / "まだない", custom / notes,
+                           other_k, other_k / notes, self.root / "なし/../work", link):
+                with self.subTest(state=state, folder=folder):
+                    self.assertIn("どの試験領域からも外", self.assert_reset_refused(
+                        "--keep", folder / "saved.md"))
+        self.assertEqual(base.run("clean", "--out", normal)[0], 0)
+        kept = self.root / "独自の場所/saved.md"  # 領域の隣は、領域の外
+        self.assertEqual(self.reset("--keep", kept)[0], 0)
+        self.assertEqual(kept.read_bytes(), "想定外".encode())
+        self.assertEqual((self.out / SHORT).read_bytes(), k_data.manuscript("short").encode())
+
     def test_remaining_files_stop_reset(self):
         self.write_state("k04-short-head")
         for name in ("k04-short.conflict-1.md", "k04-short.md.tmp"):

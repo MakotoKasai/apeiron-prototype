@@ -27,9 +27,14 @@ def _is_expected(relative: str, _: bool) -> bool:
 KIND = area.Kind("apeiron-prototype-k-test-area", _is_expected, frozenset(k_data.build_files()))
 
 
+def _inside_area(path: Path) -> bool:
+    """path の上のどこかに試験領域の目印があるか。通常・K 用の別も、場所も問わない。"""
+    return any(os.path.lexists(parent / area.MARKER) for parent in path.resolve().parents)
+
+
 def prepare(out: Path, candidates: tuple[str, ...] = area.CANDIDATES
             ) -> dict[str, dict[str, list[str]]]:
-    if any((parent / area.MARKER).exists() for parent in out.resolve().parents):
+    if _inside_area(out):
         raise AreaError("ほかの試験領域の中には作れません。別の --out を指定してください。")
     return area.write_area(out, candidates, k_data.build_files(), SOURCE, KIND)
 
@@ -109,8 +114,8 @@ def reset(out: Path, candidate: str, kind: str, keep: Path | None = None) -> str
         raise AreaError("この原稿の競合ファイルか一時ファイルが残っています。何も変更していません。"
                         "試験領域の外へ移してからやり直してください。"
                         + "".join(f"\n  {name}" for name in remaining))
-    if keep is not None and keep.resolve().is_relative_to(out.resolve()):
-        raise AreaError("--keep には、試験領域の外の新しいファイルを指定してください。"
+    if keep is not None and _inside_area(keep):
+        raise AreaError("--keep には、どの試験領域からも外にある新しいファイルを指定してください。"
                         "何も変更していません。")
 
     current = path.read_bytes()
