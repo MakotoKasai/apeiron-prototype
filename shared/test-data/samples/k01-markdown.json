@@ -1,0 +1,9 @@
+{
+  "note": "K01 の入力例。k01-live-preview.md（P05 の原稿の複製）で、insert_after の行末に inserted を入力する。取り消し後は元の原稿とバイト単位で同じになる。",
+  "insert_after": "光の入る範囲を変えた。",
+  "cases": [
+    {"id": "heading", "inserted": "\n\n## 窓の光\n", "preview": [{"element": "h2", "text": "窓の光"}]},
+    {"id": "list", "inserted": "\n\n- 影を残した\n- 椅子を外した\n", "preview": [{"element": "li", "text": "影を残した"}, {"element": "li", "text": "椅子を外した"}]},
+    {"id": "strong", "inserted": "\n\n**窓側の光だけ**を残した。\n", "preview": [{"element": "strong", "text": "窓側の光だけ"}]}
+  ]
+}

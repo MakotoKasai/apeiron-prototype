@@ -1,5 +1,6 @@
 # 生成した試験領域・実測値・写真は公開しない
 /work/
+/work-k/
 /local/
 __pycache__/
 *.pyc
