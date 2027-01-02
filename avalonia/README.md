@@ -50,6 +50,7 @@ py avalonia/scripts/package.py
 | [Workspace.cs](src/Apeiron.Core/Workspace.cs)・[RecordIndex.cs](src/Apeiron.Core/RecordIndex.cs) | 正本の読み取りと、作り直せる索引 |
 | [PreviewImages.cs](src/Apeiron.Core/PreviewImages.cs)・[NotePreview.cs](src/Apeiron.App/NotePreview.cs) | 表示してよい画像の判定と、プレビュー |
 | [LinkCompletion.cs](src/Apeiron.App/LinkCompletion.cs) | `[[` の後の候補。変換中は隠し、確定の Enter では選ばない |
+| [QuoteLines.cs](src/Apeiron.App/QuoteLines.cs) | 選んだ範囲にかかる行を引用にする（K05） |
 | [Measurement.cs](src/Apeiron.App/Measurement.cs)・[Keyboard.cs](src/Apeiron.App/Keyboard.cs)・[measure.py](scripts/measure.py) | 性能の測定。キーを送り、描画が終わった時刻を記録する。通常の起動では動かない |
 | [ManuscriptMeasurement.cs](src/Apeiron.App/ManuscriptMeasurement.cs) | K04 の 1 試行。`measure.py k04` が 18 回起動し、共通の道具で原稿を戻して照合する |
 | [LargeSearch.cs](src/Apeiron.Core/LargeSearch.cs) | 架空の 10 万件の検索（通常の検索は RecordIndex.cs） |
