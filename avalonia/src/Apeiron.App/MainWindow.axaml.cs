@@ -96,6 +96,11 @@ public partial class MainWindow : Window
         Editor.TextChanged += (_, _) => OnEdited();
         Entries.SelectionChanged += (_, _) => _ = SwitchAsync();
         SaveButton.Click += (_, _) => Save();
+        QuoteButton.Click += (_, _) =>
+        {
+            // 変換中は、確定していない文字が失われないよう何もしない
+            if (!Editor.IsReadOnly && !_links.IsComposing && QuoteLines.Apply(Editor) is { } reason) ShowState(reason);
+        };
         SearchButton.Click += (_, _) => Search(SearchBox.Text);
         ClearSearchButton.Click += (_, _) => Search(null);
         // 変換の確定に使った Enter は、ここには別のキーとして届くので検索を始めない
@@ -333,7 +338,7 @@ public partial class MainWindow : Window
         Original.Text = Session?.Document.Memo?.Original.TrimEnd('\n');
         SelectEnlarged();
         _links.Close();
-        _links.IsEnabled = Session?.File.Kind == RecordKind.Note;
+        _links.IsEnabled = QuoteButton.IsVisible = Session?.File.Kind == RecordKind.Note;
         Preview.Children.Clear(); // 開き直したときは、画像も読み直す
         if (entry.Photo is null) ShowPreview();
         ShowState(message);

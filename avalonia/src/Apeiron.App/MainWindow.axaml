@@ -58,7 +58,11 @@
         </DockPanel>
         <Grid ColumnDefinitions="*,*" Margin="12">
           <DockPanel Margin="0,0,12,0">
-            <TextBlock x:Name="EditorLabel" DockPanel.Dock="Top" FontWeight="Bold" Margin="0,0,0,6" />
+            <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="0,0,0,6">
+              <TextBlock x:Name="EditorLabel" FontWeight="Bold" VerticalAlignment="Center" />
+              <!-- 保存ボタンと同じく、押しても編集欄の選択と入力の対象を変えない -->
+              <Button x:Name="QuoteButton" Grid.Column="1" Content="引用にする" Focusable="False" IsVisible="False" />
+            </Grid>
             <Panel>
               <TextBox x:Name="Editor" AcceptsReturn="True" AcceptsTab="False" TextWrapping="Wrap"
                        FontSize="16" VerticalContentAlignment="Top" UndoLimit="200"

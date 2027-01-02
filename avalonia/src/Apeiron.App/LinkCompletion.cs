@@ -55,7 +55,7 @@ internal sealed partial class LinkCompletion
     /// <summary>ノートを編集しているか。撮影メモでは候補を出さない。</summary>
     public bool IsEnabled { get; set; }
 
-    private bool IsComposing => !string.IsNullOrEmpty(_presenter?.PreeditText);
+    public bool IsComposing => !string.IsNullOrEmpty(_presenter?.PreeditText);
 
     /// <summary>カーソルの直前にある、まだ閉じていない [[ と、その後に打った文字。なければ null。</summary>
     internal static (int Start, string Typed)? Find(string text, int caret)
