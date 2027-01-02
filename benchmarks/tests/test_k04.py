@@ -27,6 +27,17 @@ def run(module, *argv) -> tuple[int, str, str]:
     return code, out.getvalue(), err.getvalue()
 
 
+def measured(rows) -> list[dict[str, str]]:
+    return [{**row, "data_origin": "measured"} for row in rows]
+
+
+def full(measurement="initial", places=k04_sample.PLACES, values=(10.5,) * 39 + (20.25, 7)
+         ) -> list[dict[str, str]]:
+    """正式な計画どおり、変換中 40 打・確定時 1 打を記録した 1 候補分のログ。"""
+    return [row for manuscript in k04.MANUSCRIPTS for place in places
+            for row in k04_sample.trial("avalonia", manuscript, place, measurement, list(values))]
+
+
 def complete(candidate="avalonia", **changed) -> list[dict[str, str]]:
     """欠測のない 1 候補分の初回ログ。"""
     return [{**row, **changed} for manuscript in k04.MANUSCRIPTS
@@ -131,9 +142,7 @@ class ValuesTest(unittest.TestCase):
         self.assertTrue(all(r["state"] == "complete" for r in summary.values()))
 
     def test_real_plan(self):
-        rows = [row for manuscript in k04.MANUSCRIPTS for place in k04_sample.PLACES
-                for row in k04_sample.trial("avalonia", manuscript, place, "initial",
-                                            [10.5] * 39 + [20.25, 7])]
+        rows = full()
         values, summary = analyse(rows, plan=REAL_PLAN)
         self.assertEqual((len(rows), len(values)), (18 * 41, 36))
         self.assertEqual({r["max_ms"] for r in summary.values()}, {"20.25", "7"})
@@ -170,7 +179,7 @@ class RejectTest(unittest.TestCase):
         for column, value in (("commit", "1111111"), ("build", "debug"), ("ime", "Other IME 2"),
                               ("os", "Windows 11 26H2"), ("display_scale", "125"),
                               ("interval_ms", "400"), ("start_event", "other"),
-                              ("end_event", "other"), ("data_origin", "measured")):
+                              ("end_event", "other")):
             with self.subTest(column=column):
                 self.assert_rejected(f"混ざっています: {column}",
                                      rows[:-1] + [{**rows[-1], column: value}])
@@ -179,6 +188,48 @@ class RejectTest(unittest.TestCase):
                     self.assert_rejected(f"混ざっています: {column}", rows, other)
                 else:
                     self.assertEqual(len(analyse(rows, other)[0]), 72)
+
+    def test_synthetic_and_measured_do_not_mix(self):
+        rows = full()
+        with self.assertRaisesRegex(k04.LogError, "混ざっています: data_origin"):
+            analyse(rows[:-1] + measured(rows[-1:]), plan=REAL_PLAN)
+
+    def test_measured_log_needs_the_official_plan(self):
+        def plan(trials=3, composing=40, committed=1, only=""):
+            return k04.read_plan("manuscript,position,trials,composing_ops,committed_ops\n" + "".join(
+                f"{m},{p},3,40,1\n" if only and only != f"{m},{p}"
+                else f"{m},{p},{trials},{composing},{committed}\n"
+                for m in k04.MANUSCRIPTS for p in k04.POSITIONS))
+
+        once = [p for p in k04_sample.PLACES if p[1] == "1"]
+        for name, short, rows in (
+                ("試行数と打鍵数", plan(1, 3), full(places=once, values=(12, 48, 19, 16))),
+                ("試行数だけ", plan(1), full(places=once)),
+                ("変換中の打鍵数だけ", plan(3, 3), full(values=(12, 48, 19, 16))),
+                ("確定時の打鍵数だけ", plan(3, 40, 2), [
+                    {**r, "stage": "committed"} if r["op"] == "41" else r
+                    for r in full(values=(10,) * 42)]),
+                ("1 か所だけ", plan(4, only="long,end"), full())):
+            with self.subTest(name=name):
+                self.assertEqual(len(analyse(rows, plan=short)[1]), 4)  # 架空なら使える
+                with self.assertRaisesRegex(k04.LogError, "実測.*正式な測定計画"):
+                    analyse(measured(rows), plan=short)
+
+    def test_measured_log_with_the_official_plan(self):
+        self.assertEqual(REAL_PLAN, k04.OFFICIAL_PLAN)
+        rows = measured(full())
+        self.assertEqual({r["state"] for r in analyse(rows, plan=REAL_PLAN)[1].values()},
+                         {"complete"})
+        gap = measured(k04_sample.trial("avalonia", "long", ONE, "initial",
+                                        [10] * 20 + ["not_drawn"] + [10] * 19 + [7]))
+        again = measured(k04_sample.trial("avalonia", "long", ONE, "retest-1", [30] * 40 + [3]))
+        values, summary = analyse(without(rows, "long") + gap, plan=REAL_PLAN)
+        self.assertEqual(summary["avalonia", "long", "composing"]["state"], "pending")
+        values, summary = analyse(without(rows, "long") + gap, again, plan=REAL_PLAN)
+        self.assertEqual([pick(values, s)[:2] for s in k04.STAGES], [(30, "retest"), (7, "initial")])
+        self.assertEqual({r["state"] for r in summary.values()}, {"complete"})
+        values, summary = analyse(without(rows, "long") + gap, again[1:], plan=REAL_PLAN)
+        self.assertEqual(summary["avalonia", "long", "composing"]["state"], "unmeasurable")
 
     def test_invalid_values(self):
         rows = complete()
@@ -238,6 +289,14 @@ class CommandTest(unittest.TestCase):
         code, out, _ = run(k04, *self.logs, *self.plan, "--values")
         self.assertEqual(out, k04_sample.build_all()["values-synthetic.csv"])
         self.assertEqual([p.read_bytes() for p in self.logs], before)
+
+    def test_measured_log_with_short_plan_writes_nothing(self):
+        log, target = self.folder / "measured.csv", self.folder / "out.csv"
+        log.write_text(k04.to_csv(measured(complete()), k04.INPUT_COLUMNS), encoding="utf-8")
+        code, out, err = run(k04, log, *self.plan, "--out", target)
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("正式な測定計画", err)
+        self.assertFalse(target.exists())
 
     def test_does_not_overwrite(self):
         target = self.folder / "out.csv"

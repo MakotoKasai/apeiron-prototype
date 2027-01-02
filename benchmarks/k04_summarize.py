@@ -51,6 +51,9 @@ PATTERNS = {
 }
 PLAN_COLUMNS = ("manuscript", "position", "trials", "composing_ops", "committed_ops")
 DEFAULT_PLAN = Path(__file__).parent / "k04/plan.csv"
+# 実測で使える唯一の計画。plan.csv や --plan を書き換えても、実測の条件は変えられない
+OFFICIAL_PLAN = {(m, p): {"trials": 3, "composing": 40, "committed": 1}
+                 for m in MANUSCRIPTS for p in POSITIONS}
 VALUE_COLUMNS = CONDITIONS + ("manuscript", "position", "trial", "stage", "value_ms", "source",
                               "initial", "retest")
 SUMMARY_COLUMNS = CONDITIONS + ("manuscript", "stage", "head_ms", "middle_ms", "end_ms",
@@ -97,6 +100,17 @@ def _ops(planned: dict[str, int], stage: str) -> range:
         first + 1, first + planned["committed"] + 1)
 
 
+def _require_official(plan: dict[tuple[str, str], dict[str, int]]) -> None:
+    labels = {"trials": "試行数", "composing": "変換中の打鍵数", "committed": "確定時の打鍵数"}
+    for (manuscript, position), official in OFFICIAL_PLAN.items():
+        for name, number in official.items():
+            found = plan[manuscript, position][name]
+            if found != number:
+                raise LogError("実測（measured）は、正式な測定計画でだけ集計できます。"
+                               f"{manuscript} {position} の{labels[name]}が {found} です"
+                               f"（正式な計画は {number}）。短縮した計画は架空のログ専用です")
+
+
 def _check(row: dict[str, str], plan: dict[tuple[str, str], dict[str, int]]) -> None:
     for column, allowed in CHOICES.items():
         if row[column] not in allowed:
@@ -106,6 +120,8 @@ def _check(row: dict[str, str], plan: dict[tuple[str, str], dict[str, int]]) -> 
             raise LogError(f"{column} の書き方が正しくありません")
     if row["measurement"] not in ("initial", "retest-1"):
         raise LogError("再測定は 1 回までです。2 回目以降の再測定は受け付けません")
+    if row["data_origin"] == "measured":
+        _require_official(plan)
     planned = plan[row["manuscript"], row["position"]]
     if int(row["trial"]) > planned["trials"]:
         raise LogError(f"trial が測定計画の {planned['trials']} 回を超えています")
