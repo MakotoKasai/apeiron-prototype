@@ -1,0 +1,41 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="using:Apeiron.App"
+             x:Class="Apeiron.App.PhotoScreen">
+  <Grid ColumnDefinitions="*,*">
+    <ListBox x:Name="Tiles" AutomationProperties.Name="写真の一覧" Background="White"
+             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+      <ListBox.Styles>
+        <Style Selector="ListBoxItem">
+          <Setter Property="Padding" Value="4" />
+        </Style>
+      </ListBox.Styles>
+      <ListBox.ItemsPanel>
+        <ItemsPanelTemplate>
+          <!-- 大きさを固定し、見えている範囲を計算で求められるようにする -->
+          <WrapPanel ItemWidth="176" ItemHeight="160" />
+        </ItemsPanelTemplate>
+      </ListBox.ItemsPanel>
+      <ListBox.ItemTemplate>
+        <DataTemplate x:DataType="local:PhotoTile">
+          <DockPanel>
+            <TextBlock DockPanel.Dock="Bottom" Text="{Binding Name}" FontSize="12" HorizontalAlignment="Center"
+                       TextTrimming="CharacterEllipsis" />
+            <Panel Background="#EEEEEE" Margin="0,0,0,4">
+              <local:TurnedImage Source="{Binding Image}" Degrees="{Binding Degrees}" />
+              <TextBlock Text="{Binding State}" FontSize="12" HorizontalAlignment="Center"
+                         VerticalAlignment="Center" />
+            </Panel>
+          </DockPanel>
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+    <!-- 広げている間も一覧は下に残し、選択とスクロールの位置を保つ -->
+    <DockPanel x:Name="Enlarged" Grid.Column="1" Background="#F5F5F5">
+      <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="12,8">
+        <TextBlock x:Name="PhotoName" FontWeight="Bold" VerticalAlignment="Center" />
+        <Button x:Name="WidenButton" Grid.Column="1" />
+      </Grid>
+      <local:PhotoView x:Name="View" Margin="12,0,12,12" />
+    </DockPanel>
+  </Grid>
+</UserControl>
